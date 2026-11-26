@@ -1,0 +1,9 @@
+{
+  "threshold": 0.98,
+  "variants": {
+    "c": {
+      "ssim": 0.6255,
+      "pass": false
+    }
+  }
+}

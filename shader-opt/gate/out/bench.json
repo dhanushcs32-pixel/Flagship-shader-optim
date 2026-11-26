@@ -1,0 +1,15 @@
+[
+  {
+    "variant": "control",
+    "compileMs": 1408.9,
+    "medianMs": 4.5,
+    "p95Ms": 5.7,
+    "rounds": 3,
+    "gpu": {
+      "renderer": "ANGLE (Intel, Intel(R) Graphics (0x00007DD1) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "tier": "integrated"
+    },
+    "speedup": 1,
+    "speedupPct": 0
+  }
+]

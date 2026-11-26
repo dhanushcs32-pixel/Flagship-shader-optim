@@ -1,0 +1,3431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Snower Valley Beas River — Phase 4: Full Atmospheric Valley, River & Sunset Showcase</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #101820;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: #eef3f7;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #viewport {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+      touch-action: none;
+    }
+    #viewport.dragging { cursor: grabbing; }
+
+    /* Clean translucent HUD (no backdrop-filter blur to keep Intel iGPU locked at 60 FPS) */
+    #hud-top {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 20;
+      max-width: min(360px, calc(100vw - 24px));
+      background: rgba(14, 19, 25, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 10px;
+      padding: 10px 13px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      pointer-events: auto;
+    }
+    .badge-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+    .phase-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+      color: #f3f7fa;
+    }
+    .phase-pill {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(217, 143, 163, 0.22);
+      color: #f3b8c8;
+      border: 1px solid rgba(217, 143, 163, 0.4);
+      white-space: nowrap;
+    }
+    .subtitle {
+      font-size: 11px;
+      color: #a9b8c7;
+      margin-bottom: 8px;
+      line-height: 1.35;
+    }
+    .telemetry {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+    }
+    .stat {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 6px;
+      padding: 3px 7px;
+      color: #d6e4f0;
+    }
+    .stat span { color: #7cd4ff; font-weight: 600; }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 7px;
+    }
+    .hud-btn {
+      background: rgba(34, 44, 56, 0.92);
+      color: #e9f1f7;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 7px;
+      padding: 5px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .hud-btn:hover { background: rgba(52, 67, 84, 0.95); border-color: rgba(255, 255, 255, 0.32); }
+    .hud-btn.active {
+      background: rgba(45, 118, 179, 0.92);
+      border-color: rgba(124, 212, 255, 0.7);
+      color: #ffffff;
+    }
+    .legend {
+      font-size: 10.5px;
+      color: #9bb0c4;
+      line-height: 1.45;
+    }
+    .legend kbd {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 4px;
+      padding: 0 4px;
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      color: #eef5fb;
+    }
+
+    /* Bottom Preset Camera Bar */
+    #camera-bar {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      max-width: calc(100vw - 24px);
+      background: rgba(14, 19, 25, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 10px;
+      padding: 7px 9px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    }
+    .cam-btn {
+      background: rgba(30, 39, 49, 0.92);
+      color: #dce7f2;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .cam-btn:hover { background: rgba(48, 62, 78, 0.95); }
+    .cam-btn.active {
+      background: rgba(186, 114, 62, 0.92);
+      border-color: rgba(247, 199, 146, 0.78);
+      color: #fff;
+    }
+
+    /* Subtle Crosshair when Pointer Lock is Active */
+    #crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 6px;
+      height: 6px;
+      margin: -3px 0 0 -3px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.72);
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+      pointer-events: none;
+      display: none;
+      z-index: 15;
+    }
+
+    /* Toast status message (never uses alert) */
+    #toast {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      z-index: 25;
+      background: rgba(14, 19, 25, 0.9);
+      border: 1px solid rgba(124, 212, 255, 0.35);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 11.5px;
+      color: #e4f2fc;
+      opacity: 0;
+      transform: translateY(-6px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      pointer-events: none;
+    }
+    #toast.show { opacity: 1; transform: translateY(0); }
+
+    /* Touch movement pad for mobile/tablet */
+    #touch-pad {
+      position: fixed;
+      left: 14px;
+      bottom: 74px;
+      z-index: 20;
+      display: none;
+      grid-template-columns: repeat(3, 42px);
+      grid-template-rows: repeat(2, 42px);
+      gap: 5px;
+    }
+    .t-btn {
+      background: rgba(16, 22, 29, 0.85);
+      color: #e8f1f8;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+    }
+    .t-btn:active { background: rgba(45, 118, 179, 0.9); }
+
+    @media (max-width: 760px) {
+      #hud-top { padding: 8px 10px; }
+      .subtitle { display: none; }
+      .cam-btn { padding: 5px 8px; font-size: 10.5px; }
+      #touch-pad { display: grid; }
+    }
+  </style>
+
+  <!-- Import Three.js v0.170.0 via Importmap -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="viewport"></canvas>
+  <div id="crosshair"></div>
+  <div id="toast"></div>
+
+  <!-- Top-Left Phase 4 HUD & Telemetry -->
+  <div id="hud-top">
+    <div class="badge-row">
+      <div class="phase-title">Snower Valley — Beas River</div>
+      <div class="phase-pill">Phase 4 · Full Showcase</div>
+    </div>
+    <div class="subtitle">
+      Kullu, Himachal Pradesh · 70m Walkable Boardwalk &amp; Leafy Riverbank Corridor
+    </div>
+    <div class="telemetry">
+      <div class="stat">FPS <span id="stat-fps">--</span></div>
+      <div class="stat">Draws <span id="stat-draws">--</span></div>
+      <div class="stat">Tris <span id="stat-tris">--</span></div>
+      <div class="stat">Pos <span id="stat-pos">0, 3.1, 0</span></div>
+    </div>
+    <div class="controls-row">
+      <button id="btn-mode" class="hud-btn active" title="Toggle Walk / Free-Fly (F)">Mode: Walk (F)</button>
+      <button id="btn-clay" class="hud-btn" title="Toggle Clay / Material Inspection (M)">Clay Inspect (M)</button>
+      <button id="btn-sunset" class="hud-btn" title="Toggle V-Notch Golden Sunset (G)">V-Notch Sunset (G)</button>
+      <button id="btn-cycle" class="hud-btn" title="Auto-Cycle Midday -> Sunset -> Night (P)">Play Cycle (P)</button>
+      <button id="btn-lock" class="hud-btn" title="Toggle Mouse Pointer Lock">Pointer Lock</button>
+    </div>
+    <div class="legend">
+      <kbd>WASD</kbd>/<kbd>↑↓←→</kbd> Walk · <kbd>Shift</kbd> Brisk · <kbd>Drag</kbd> Look ·
+      <kbd>F</kbd> Fly · <kbd>M</kbd> Clay · <kbd>G</kbd> Sunset · <kbd>P</kbd> Cycle · <kbd>K</kbd> Sky · <kbd>1</kbd>–<kbd>5</kbd> Views
+    </div>
+  </div>
+
+  <!-- Compact Bottom Camera Presets Matching Reference Video -->
+  <div id="camera-bar">
+    <button class="cam-btn active" data-preset="0">1: Boardwalk Vista (0:33)</button>
+    <button class="cam-btn" data-preset="1">2: Stone Wall &amp; Cottage (0:35)</button>
+    <button class="cam-btn" data-preset="2">3: River &amp; V-Notch (0:31)</button>
+    <button class="cam-btn" data-preset="3">4: Leafy Trail (0:16)</button>
+    <button class="cam-btn" data-preset="4">5: Valley Overview</button>
+  </div>
+
+  <!-- Mobile Touch Movement Pad -->
+  <div id="touch-pad">
+    <div></div>
+    <button class="t-btn" data-dir="fwd">▲</button>
+    <div></div>
+    <button class="t-btn" data-dir="left">◀</button>
+    <button class="t-btn" data-dir="back">▼</button>
+    <button class="t-btn" data-dir="right">▶</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { initRoamerSky } from './roamer_sky_bridge.js';
+
+    // =========================================================================
+    // 1. DETERMINISTIC PRNG & NOISE UTILITIES
+    // =========================================================================
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+    function lerp(a, b, t) { return a + (b - a) * t; }
+    function smoothstep(e0, e1, x) {
+      const t = clamp((x - e0) / (e1 - e0), 0, 1);
+      return t * t * (3 - 2 * t);
+    }
+
+    function hash2(ix, iy) {
+      const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123;
+      return n - Math.floor(n);
+    }
+
+    function valueNoise2D(x, y) {
+      const ix = Math.floor(x);
+      const iy = Math.floor(y);
+      const fx = x - ix;
+      const fy = y - iy;
+      const ux = fx * fx * (3 - 2 * fx);
+      const uy = fy * fy * (3 - 2 * fy);
+      const a = hash2(ix, iy);
+      const b = hash2(ix + 1, iy);
+      const c = hash2(ix, iy + 1);
+      const d = hash2(ix + 1, iy + 1);
+      return lerp(lerp(a, b, ux), lerp(c, d, ux), uy);
+    }
+
+    function fbm2D(x, y, octaves = 4) {
+      let v = 0, amp = 0.5, freq = 1.0;
+      for (let i = 0; i < octaves; i++) {
+        v += amp * valueNoise2D(x * freq, y * freq);
+        freq *= 2.04;
+        amp *= 0.5;
+      }
+      return v;
+    }
+
+    function ridged2D(x, y, octaves = 4) {
+      let v = 0, amp = 0.55, freq = 1.0, weight = 1.0;
+      for (let i = 0; i < octaves; i++) {
+        let n = 1.0 - Math.abs(valueNoise2D(x * freq, y * freq) * 2.0 - 1.0);
+        n *= n * weight;
+        weight = clamp(n * 1.8, 0.2, 1.0);
+        v += n * amp;
+        freq *= 2.1;
+        amp *= 0.48;
+      }
+      return v;
+    }
+
+    // Utility: Merge an array of non-indexed or indexed BufferGeometries with matching attributes
+    function mergeGeometriesSimple(geos) {
+      let totalVerts = 0;
+      const converted = geos.map((g) => (g.index ? g.toNonIndexed() : g));
+      for (const g of converted) totalVerts += g.attributes.position.count;
+
+      const positions = new Float32Array(totalVerts * 3);
+      const normals = new Float32Array(totalVerts * 3);
+      const uvs = new Float32Array(totalVerts * 2);
+      const hasColor = converted.every((g) => g.attributes.color);
+      const colors = hasColor ? new Float32Array(totalVerts * 3) : null;
+
+      let offset = 0;
+      for (const g of converted) {
+        const pos = g.attributes.position;
+        if (!g.attributes.normal) g.computeVertexNormals();
+        const norm = g.attributes.normal;
+        const uv = g.attributes.uv;
+        const col = g.attributes.color;
+        const count = pos.count;
+
+        for (let i = 0; i < count; i++) {
+          const i3 = (offset + i) * 3;
+          const i2 = (offset + i) * 2;
+          positions[i3] = pos.getX(i);
+          positions[i3 + 1] = pos.getY(i);
+          positions[i3 + 2] = pos.getZ(i);
+          normals[i3] = norm.getX(i);
+          normals[i3 + 1] = norm.getY(i);
+          normals[i3 + 2] = norm.getZ(i);
+          if (uv) {
+            uvs[i2] = uv.getX(i);
+            uvs[i2 + 1] = uv.getY(i);
+          }
+          if (colors && col) {
+            colors[i3] = col.getX(i);
+            colors[i3 + 1] = col.getY(i);
+            colors[i3 + 2] = col.getZ(i);
+          }
+        }
+        offset += count;
+        g.dispose();
+      }
+
+      const merged = new THREE.BufferGeometry();
+      merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+      merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      if (colors) merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      return merged;
+    }
+
+    // =========================================================================
+    // 2. PROCEDURAL PBR CANVAS TEXTURE GENERATORS (ZERO EXTERNAL URLS)
+    // =========================================================================
+    function makeTexture(canvas, repeatX = 1, repeatY = 1, isSRGB = true) {
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, repeatY);
+      tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.anisotropy = 4;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    /**
+     * 2A. Stacked Himalayan River-Stone Retaining Wall (Albedo + Bump + Roughness)
+     * Rounded & sub-angular river boulders (ash grey, slate blue, warm buff, charcoal)
+     * in recessed grey mortar, larger courses near bottom (v near 1 in canvas -> bottom).
+     */
+    function createRiverStoneWallTextures() {
+      const w = 512, h = 512;
+      const cAlb = document.createElement('canvas'); cAlb.width = w; cAlb.height = h;
+      const cBmp = document.createElement('canvas'); cBmp.width = w; cBmp.height = h;
+      const cRgh = document.createElement('canvas'); cRgh.width = w; cRgh.height = h;
+      const ctxA = cAlb.getContext('2d');
+      const ctxB = cBmp.getContext('2d');
+      const ctxR = cRgh.getContext('2d');
+
+      // Deep recessed mortar background
+      ctxA.fillStyle = '#3c3a37'; ctxA.fillRect(0, 0, w, h);
+      ctxB.fillStyle = '#181818'; ctxB.fillRect(0, 0, w, h);
+      ctxR.fillStyle = '#ececec'; ctxR.fillRect(0, 0, w, h);
+
+      const rand = mulberry32(4109);
+      const palettes = [
+        [136, 134, 128], // ash grey
+        [114, 122, 130], // slate blue-grey
+        [152, 138, 118], // warm buff cobble
+        [88, 86, 84],    // dark charcoal river stone
+        [164, 158, 146], // pale granite pebble
+        [124, 112, 98],  // earthy brownish cobble
+      ];
+
+      // Build horizontal masonry courses from top (y=0, smaller stones) to bottom (y=h, larger boulders)
+      let y = 12;
+      while (y < h - 8) {
+        const depthRatio = y / h; // 0 = top, 1 = bottom
+        const rowH = lerp(24, 48, depthRatio);
+        let x = -18;
+        while (x < w + 18) {
+          const rx = rowH * lerp(0.62, 1.15, rand());
+          const ry = rowH * lerp(0.42, 0.56, rand());
+          const cx = x + rx;
+          const cy = y + (rand() - 0.5) * rowH * 0.24;
+
+          const base = palettes[Math.floor(rand() * palettes.length)];
+          const lumJitter = lerp(0.84, 1.16, rand());
+          const r = clamp(Math.round(base[0] * lumJitter), 35, 220);
+          const g = clamp(Math.round(base[1] * lumJitter), 35, 220);
+          const b = clamp(Math.round(base[2] * lumJitter), 35, 220);
+
+          // Draw wrapped stone across horizontal seam
+          const drawCobble = (ox) => {
+            const pts = 9;
+            const rot = (rand() - 0.5) * 0.28;
+            const radii = [];
+            for (let p = 0; p < pts; p++) radii.push(lerp(0.84, 1.08, rand()));
+
+            const traceStone = (ctx, scale = 1.0) => {
+              ctx.beginPath();
+              for (let p = 0; p <= pts; p++) {
+                const idx = p % pts;
+                const ang = (idx / pts) * Math.PI * 2 + rot;
+                const px = ox + Math.cos(ang) * rx * radii[idx] * scale;
+                const py = cy + Math.sin(ang) * ry * radii[idx] * scale;
+                if (p === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+              }
+              ctx.closePath();
+            };
+
+            // Albedo radial shading (lighter crown, darker mortar edge)
+            const gradA = ctxA.createRadialGradient(ox - rx * 0.18, cy - ry * 0.22, rx * 0.08, ox, cy, Math.max(rx, ry) * 1.05);
+            gradA.addColorStop(0, `rgb(${Math.min(240, r + 26)},${Math.min(240, g + 24)},${Math.min(240, b + 22)})`);
+            gradA.addColorStop(0.68, `rgb(${r},${g},${b})`);
+            gradA.addColorStop(1, `rgb(${Math.max(20, r - 48)},${Math.max(20, g - 46)},${Math.max(20, b - 44)})`);
+            traceStone(ctxA, 0.96);
+            ctxA.fillStyle = gradA;
+            ctxA.fill();
+            ctxA.strokeStyle = 'rgba(28,26,24,0.65)';
+            ctxA.lineWidth = 2.0;
+            ctxA.stroke();
+
+            // Subtle mineral speckles on stone face
+            ctxA.fillStyle = `rgba(${r > 120 ? 50 : 210},${r > 120 ? 48 : 205},${r > 120 ? 44 : 198},0.16)`;
+            for (let s = 0; s < 5; s++) {
+              ctxA.fillRect(ox + (rand() - 0.5) * rx, cy + (rand() - 0.5) * ry, 2.2, 2.2);
+            }
+
+            // Bump map dome profile
+            const gradB = ctxB.createRadialGradient(ox, cy, rx * 0.06, ox, cy, Math.max(rx, ry));
+            gradB.addColorStop(0, '#f2f2f2');
+            gradB.addColorStop(0.72, '#a8a8a8');
+            gradB.addColorStop(1, '#262626');
+            traceStone(ctxB, 0.95);
+            ctxB.fillStyle = gradB;
+            ctxB.fill();
+
+            // Roughness map (smooth water-worn river stone slightly less rough than mortar)
+            traceStone(ctxR, 0.94);
+            const rghVal = Math.round(lerp(165, 215, rand()));
+            ctxR.fillStyle = `rgb(${rghVal},${rghVal},${rghVal})`;
+            ctxR.fill();
+          };
+
+          drawCobble(cx);
+          if (cx - rx < 0) drawCobble(cx + w);
+          if (cx + rx > w) drawCobble(cx - w);
+
+          x += rx * 1.92 + lerp(1, 5, rand());
+        }
+        y += rowH * 0.86;
+      }
+
+      // Subtle mossy/dusty weathering streaks near base and top
+      const mossGrad = ctxA.createLinearGradient(0, h * 0.72, 0, h);
+      mossGrad.addColorStop(0, 'rgba(65, 58, 42, 0)');
+      mossGrad.addColorStop(1, 'rgba(54, 48, 34, 0.34)');
+      ctxA.fillStyle = mossGrad;
+      ctxA.fillRect(0, h * 0.72, w, h * 0.28);
+
+      return {
+        map: makeTexture(cAlb, 1, 1, true),
+        bumpMap: makeTexture(cBmp, 1, 1, false),
+        roughnessMap: makeTexture(cRgh, 1, 1, false),
+      };
+    }
+
+    /**
+     * 2B. Weathered Silver-Grey / Pale-Brown Boardwalk Timber Plank (Albedo + Bump)
+     */
+    function createWeatheredPlankTextures() {
+      const w = 512, h = 128;
+      const cAlb = document.createElement('canvas'); cAlb.width = w; cAlb.height = h;
+      const cBmp = document.createElement('canvas'); cBmp.width = w; cBmp.height = h;
+      const ctxA = cAlb.getContext('2d');
+      const ctxB = cBmp.getContext('2d');
+      const rand = mulberry32(9901);
+
+      ctxA.fillStyle = '#979188';
+      ctxA.fillRect(0, 0, w, h);
+      ctxB.fillStyle = '#888888';
+      ctxB.fillRect(0, 0, w, h);
+
+      // Longitudinal silver-brown wood fibers
+      for (let i = 0; i < 240; i++) {
+        const y = rand() * h;
+        const thick = 0.8 + rand() * 2.8;
+        const tone = Math.round(lerp(116, 174, rand()));
+        const warm = Math.round(lerp(-8, 12, rand()));
+        ctxA.fillStyle = `rgba(${tone + warm},${tone + Math.round(warm * 0.5)},${tone - 6},0.34)`;
+        ctxA.fillRect(0, y, w, thick);
+        const bVal = Math.round(lerp(80, 180, rand()));
+        ctxB.fillStyle = `rgba(${bVal},${bVal},${bVal},0.36)`;
+        ctxB.fillRect(0, y, w, thick);
+      }
+
+      // Fine longitudinal drying cracks
+      ctxA.strokeStyle = 'rgba(52, 47, 42, 0.52)';
+      ctxB.strokeStyle = 'rgba(28, 28, 28, 0.75)';
+      for (let k = 0; k < 10; k++) {
+        const y0 = 8 + rand() * (h - 16);
+        const x0 = rand() * (w * 0.5);
+        const len = 80 + rand() * 240;
+        ctxA.lineWidth = 1.1; ctxB.lineWidth = 1.4;
+        ctxA.beginPath(); ctxA.moveTo(x0, y0); ctxA.lineTo(x0 + len, y0 + (rand() - 0.5) * 4); ctxA.stroke();
+        ctxB.beginPath(); ctxB.moveTo(x0, y0); ctxB.lineTo(x0 + len, y0 + (rand() - 0.5) * 4); ctxB.stroke();
+      }
+
+      // Faint mossy/dusty edge wear along plank borders
+      const edgeTop = ctxA.createLinearGradient(0, 0, 0, 22);
+      edgeTop.addColorStop(0, 'rgba(72, 69, 54, 0.44)');
+      edgeTop.addColorStop(1, 'rgba(72, 69, 54, 0)');
+      ctxA.fillStyle = edgeTop; ctxA.fillRect(0, 0, w, 22);
+
+      const edgeBot = ctxA.createLinearGradient(0, h - 22, 0, h);
+      edgeBot.addColorStop(0, 'rgba(72, 69, 54, 0)');
+      edgeBot.addColorStop(1, 'rgba(72, 69, 54, 0.44)');
+      ctxA.fillStyle = edgeBot; ctxA.fillRect(0, h - 22, w, 22);
+
+      // Rusted nail heads near left & right stringer lines
+      const nailXs = [w * 0.14, w * 0.86];
+      const nailYs = [h * 0.28, h * 0.72];
+      for (const nx of nailXs) {
+        for (const ny of nailYs) {
+          ctxA.fillStyle = '#3b2f28';
+          ctxA.beginPath(); ctxA.arc(nx, ny, 3.6, 0, Math.PI * 2); ctxA.fill();
+          ctxA.fillStyle = 'rgba(85, 58, 42, 0.35)';
+          ctxA.beginPath(); ctxA.arc(nx, ny, 7.5, 0, Math.PI * 2); ctxA.fill();
+          ctxB.fillStyle = '#202020';
+          ctxB.beginPath(); ctxB.arc(nx, ny, 4.0, 0, Math.PI * 2); ctxB.fill();
+        }
+      }
+
+      return {
+        map: makeTexture(cAlb, 1, 1, true),
+        bumpMap: makeTexture(cBmp, 1, 1, false),
+      };
+    }
+
+    /**
+     * 2C. Dark Stained Chocolate/Reddish-Brown Rustic Railing Timber
+     */
+    function createDarkTimberTextures() {
+      const w = 256, h = 128;
+      const cAlb = document.createElement('canvas'); cAlb.width = w; cAlb.height = h;
+      const cBmp = document.createElement('canvas'); cBmp.width = w; cBmp.height = h;
+      const ctxA = cAlb.getContext('2d');
+      const ctxB = cBmp.getContext('2d');
+      const rand = mulberry32(7331);
+
+      ctxA.fillStyle = '#4e3528';
+      ctxA.fillRect(0, 0, w, h);
+      ctxB.fillStyle = '#808080';
+      ctxB.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < 160; i++) {
+        const y = rand() * h;
+        const r = Math.round(lerp(56, 102, rand()));
+        const g = Math.round(lerp(36, 66, rand()));
+        const b = Math.round(lerp(26, 48, rand()));
+        ctxA.fillStyle = `rgba(${r},${g},${b},0.42)`;
+        ctxA.fillRect(0, y, w, 1 + rand() * 3.0);
+        const bv = Math.round(lerp(60, 195, rand()));
+        ctxB.fillStyle = `rgba(${bv},${bv},${bv},0.35)`;
+        ctxB.fillRect(0, y, w, 1 + rand() * 2.5);
+      }
+      return {
+        map: makeTexture(cAlb, 1, 1, true),
+        bumpMap: makeTexture(cBmp, 1, 1, false),
+      };
+    }
+
+    /**
+     * 2D. Deeply Vertically Furrowed Pale Ash-Grey Poplar/Alder Bark (Albedo + Bump)
+     */
+    function createPoplarBarkTextures() {
+      const w = 256, h = 512;
+      const cAlb = document.createElement('canvas'); cAlb.width = w; cAlb.height = h;
+      const cBmp = document.createElement('canvas'); cBmp.width = w; cBmp.height = h;
+      const ctxA = cAlb.getContext('2d');
+      const ctxB = cBmp.getContext('2d');
+      const rand = mulberry32(5521);
+
+      ctxA.fillStyle = '#7c766d';
+      ctxA.fillRect(0, 0, w, h);
+      ctxB.fillStyle = '#909090';
+      ctxB.fillRect(0, 0, w, h);
+
+      // Vertical bark ridges
+      for (let i = 0; i < 140; i++) {
+        const x = rand() * w;
+        const rw = 3 + rand() * 9;
+        const tone = Math.round(lerp(110, 152, rand()));
+        ctxA.fillStyle = `rgba(${tone + 4},${tone},${tone - 8},0.48)`;
+        ctxA.fillRect(x, 0, rw, h);
+        const bv = Math.round(lerp(145, 225, rand()));
+        ctxB.fillStyle = `rgba(${bv},${bv},${bv},0.45)`;
+        ctxB.fillRect(x, 0, rw, h);
+      }
+
+      // Deep dark wavy vertical fissures
+      for (let i = 0; i < 65; i++) {
+        let x = rand() * w;
+        const lineW = 1.6 + rand() * 3.2;
+        ctxA.strokeStyle = `rgba(42, 37, 32, ${lerp(0.45, 0.85, rand())})`;
+        ctxB.strokeStyle = `rgba(18, 18, 18, ${lerp(0.6, 0.95, rand())})`;
+        ctxA.lineWidth = lineW;
+        ctxB.lineWidth = lineW * 1.2;
+        ctxA.beginPath(); ctxB.beginPath();
+        ctxA.moveTo(x, 0); ctxB.moveTo(x, 0);
+        for (let y = 24; y <= h; y += 24) {
+          x += (rand() - 0.5) * 6.5;
+          ctxA.lineTo(x, y); ctxB.lineTo(x, y);
+        }
+        ctxA.stroke(); ctxB.stroke();
+      }
+
+      // Horizontal lenticel scars / knot marks
+      for (let i = 0; i < 36; i++) {
+        const kx = rand() * w, ky = rand() * h;
+        ctxA.fillStyle = 'rgba(46, 41, 36, 0.55)';
+        ctxA.fillRect(kx, ky, 6 + rand() * 14, 2 + rand() * 2);
+      }
+
+      return {
+        map: makeTexture(cAlb, 2, 7, true),
+        bumpMap: makeTexture(cBmp, 2, 7, false),
+      };
+    }
+
+    /**
+     * 2E. Autumn Leaf-Carpet & River Cobble Ground Texture (Tileable)
+     */
+    function createAutumnGroundTextures() {
+      const w = 512, h = 512;
+      const cAlb = document.createElement('canvas'); cAlb.width = w; cAlb.height = h;
+      const cBmp = document.createElement('canvas'); cBmp.width = w; cBmp.height = h;
+      const ctxA = cAlb.getContext('2d');
+      const ctxB = cBmp.getContext('2d');
+      const rand = mulberry32(2807);
+
+      // Rich damp Himalayan forest soil base
+      ctxA.fillStyle = '#5a4a38';
+      ctxA.fillRect(0, 0, w, h);
+      ctxB.fillStyle = '#707070';
+      ctxB.fillRect(0, 0, w, h);
+
+      // Embedded gravel/pebble undertone
+      for (let i = 0; i < 420; i++) {
+        const x = rand() * w, y = rand() * h;
+        const r = 3 + rand() * 9;
+        const v = Math.round(lerp(72, 124, rand()));
+        ctxA.fillStyle = `rgba(${v + 8},${v + 2},${v - 8},0.5)`;
+        ctxA.beginPath(); ctxA.arc(x, y, r, 0, Math.PI * 2); ctxA.fill();
+        ctxB.fillStyle = 'rgba(155,155,155,0.4)';
+        ctxB.beginPath(); ctxB.arc(x, y, r, 0, Math.PI * 2); ctxB.fill();
+      }
+
+      // Dense overlapping fallen poplar/walnut autumn leaves (pale yellow, ochre, russet, dry brown)
+      const leafColors = [
+        '#cbb062', '#d7c278', '#b88f4a', '#966c3a',
+        '#7e5b34', '#dfd196', '#a47e43', '#6b5034',
+      ];
+      for (let i = 0; i < 1600; i++) {
+        const x = rand() * w, y = rand() * h;
+        const rx = 4.5 + rand() * 6.5;
+        const ry = 2.6 + rand() * 4.0;
+        const rot = rand() * Math.PI * 2;
+        const col = leafColors[Math.floor(rand() * leafColors.length)];
+
+        const drawLeaf = (ox, oy) => {
+          ctxA.save();
+          ctxA.translate(ox, oy);
+          ctxA.rotate(rot);
+          ctxA.fillStyle = col;
+          ctxA.beginPath();
+          ctxA.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+          ctxA.fill();
+          ctxA.strokeStyle = 'rgba(42, 31, 18, 0.35)';
+          ctxA.lineWidth = 0.8;
+          ctxA.stroke();
+          ctxA.restore();
+
+          ctxB.save();
+          ctxB.translate(ox, oy);
+          ctxB.rotate(rot);
+          ctxB.fillStyle = '#c8c8c8';
+          ctxB.beginPath();
+          ctxB.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+          ctxB.fill();
+          ctxB.restore();
+        };
+        drawLeaf(x, y);
+        if (x < 14) drawLeaf(x + w, y);
+        if (x > w - 14) drawLeaf(x - w, y);
+        if (y < 14) drawLeaf(x, y + h);
+        if (y > h - 14) drawLeaf(x, y - h);
+      }
+
+      return {
+        map: makeTexture(cAlb, 18, 38, true),
+        bumpMap: makeTexture(cBmp, 18, 38, false),
+      };
+    }
+
+    /**
+     * 2F. Corrugated Metal Roof Texture (Configurable tint for dark charcoal & rose-pink roofs)
+     */
+    function createCorrugatedRoofTextures(baseHex, ribDarkHex, ribLightHex) {
+      const w = 256, h = 256;
+      const cAlb = document.createElement('canvas'); cAlb.width = w; cAlb.height = h;
+      const cBmp = document.createElement('canvas'); cBmp.width = w; cBmp.height = h;
+      const ctxA = cAlb.getContext('2d');
+      const ctxB = cBmp.getContext('2d');
+
+      ctxA.fillStyle = baseHex;
+      ctxA.fillRect(0, 0, w, h);
+      ctxB.fillStyle = '#808080';
+      ctxB.fillRect(0, 0, w, h);
+
+      const ribs = 24;
+      const step = w / ribs;
+      for (let i = 0; i < ribs; i++) {
+        const x = i * step;
+        const grad = ctxA.createLinearGradient(x, 0, x + step, 0);
+        grad.addColorStop(0.0, ribDarkHex);
+        grad.addColorStop(0.45, ribLightHex);
+        grad.addColorStop(0.55, baseHex);
+        grad.addColorStop(1.0, ribDarkHex);
+        ctxA.fillStyle = grad;
+        ctxA.fillRect(x, 0, step, h);
+
+        const bGrad = ctxB.createLinearGradient(x, 0, x + step, 0);
+        bGrad.addColorStop(0.0, '#2a2a2a');
+        bGrad.addColorStop(0.5, '#f0f0f0');
+        bGrad.addColorStop(1.0, '#2a2a2a');
+        ctxB.fillStyle = bGrad;
+        ctxB.fillRect(x, 0, step, h);
+      }
+
+      // Horizontal sheet overlap seams
+      ctxA.fillStyle = 'rgba(20, 16, 16, 0.25)';
+      ctxA.fillRect(0, h * 0.5, w, 2);
+
+      return {
+        map: makeTexture(cAlb, 3, 2, true),
+        bumpMap: makeTexture(cBmp, 3, 2, false),
+      };
+    }
+
+    /**
+     * 2G. Warm Cream Stucco Wall Texture
+     */
+    function createStuccoTexture() {
+      const w = 256, h = 256;
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      const rand = mulberry32(1402);
+      ctx.fillStyle = '#e5dccb';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 900; i++) {
+        const v = Math.round(lerp(205, 240, rand()));
+        ctx.fillStyle = `rgba(${v},${v - 7},${v - 18},0.25)`;
+        ctx.fillRect(rand() * w, rand() * h, 4 + rand() * 12, 4 + rand() * 12);
+      }
+      return makeTexture(c, 2, 2, true);
+    }
+
+    /**
+     * 2H. Mountain Slope Eroded Scree & Scrub Texture
+     */
+    function createMountainTexture() {
+      const w = 512, h = 512;
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      const rand = mulberry32(8831);
+      ctx.fillStyle = '#9c8669';
+      ctx.fillRect(0, 0, w, h);
+
+      // Vertical erosion streaks & dry ochre gullies
+      for (let i = 0; i < 360; i++) {
+        const x = rand() * w;
+        const rw = 2 + rand() * 10;
+        const warm = rand() > 0.4;
+        ctx.fillStyle = warm
+          ? `rgba(${Math.round(lerp(150, 195, rand()))},${Math.round(lerp(122, 158, rand()))},${Math.round(lerp(88, 118, rand()))},0.28)`
+          : `rgba(${Math.round(lerp(88, 122, rand()))},${Math.round(lerp(90, 118, rand()))},${Math.round(lerp(66, 92, rand()))},0.26)`;
+        ctx.fillRect(x, 0, rw, h);
+      }
+      // Patchy dry alpine bushes
+      for (let i = 0; i < 600; i++) {
+        ctx.fillStyle = 'rgba(72, 78, 52, 0.24)';
+        ctx.beginPath();
+        ctx.arc(rand() * w, rand() * h, 2 + rand() * 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return makeTexture(c, 6, 4, true);
+    }
+
+    // 2I. Lacy Late-Autumn Poplar Leaf-Cluster & Twig Alpha Atlas (512x512)
+    function createAutumnSprigTexture() {
+      const w = 512, h = 512;
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      const rand = mulberry32(33107);
+      ctx.clearRect(0, 0, w, h);
+
+      // Central woody twig & forked lateral shoots radiating from bottom-center
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#4a3a2b';
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5, h * 0.96);
+      ctx.quadraticCurveTo(w * 0.48, h * 0.54, w * 0.51, h * 0.10);
+      ctx.stroke();
+
+      const shoots = [];
+      for (let i = 0; i < 8; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const t = lerp(0.18, 0.84, i / 7);
+        const sy = h * (0.92 - t * 0.78);
+        const sx = w * (0.50 + (t - 0.5) * 0.03);
+        const len = lerp(158, 72, t) * lerp(0.85, 1.15, rand());
+        const ang = -Math.PI * 0.5 + side * lerp(0.55, 1.05, rand());
+        const ex = sx + Math.cos(ang) * len;
+        const ey = sy + Math.sin(ang) * len;
+        ctx.strokeStyle = '#524131';
+        ctx.lineWidth = lerp(4.2, 2.0, t);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo((sx + ex) * 0.5, (sy + ey) * 0.5 + 10, ex, ey);
+        ctx.stroke();
+        shoots.push({ sx, sy, ex, ey });
+      }
+
+      // Painted ovate-diamond Himalayan poplar leaves in sunlit gold, ochre & russet
+      const leafPal = ['#ebd064', '#dfb64b', '#f2de88', '#c88d3a', '#b17230', '#d4a644', '#a08c42'];
+      const drawPoplarLeaf = (lx, ly, size, rot, hex) => {
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(rot);
+        // Short petiole stem
+        ctx.strokeStyle = '#5e4933';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(0, size * 0.35);
+        ctx.lineTo(0, 0);
+        ctx.stroke();
+        // Pointed ovate-deltoid leaf blade
+        ctx.fillStyle = hex;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(size * 0.62, -size * 0.14, size * 0.58, -size * 0.72, 0, -size * 1.18);
+        ctx.bezierCurveTo(-size * 0.58, -size * 0.72, -size * 0.62, -size * 0.14, 0, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(72, 48, 22, 0.55)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        // Crisp central midrib vein
+        ctx.strokeStyle = 'rgba(255, 244, 196, 0.45)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(0, -size * 0.08);
+        ctx.lineTo(0, -size * 0.96);
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      for (const s of shoots) {
+        const perShoot = 4 + Math.floor(rand() * 3);
+        for (let k = 0; k < perShoot; k++) {
+          const u = lerp(0.32, 1.0, k / (perShoot - 1));
+          const px = lerp(s.sx, s.ex, u) + (rand() - 0.5) * 18;
+          const py = lerp(s.sy, s.ey, u) + (rand() - 0.5) * 18;
+          const sz = lerp(34, 54, rand());
+          const rot = Math.atan2(s.ey - s.sy, s.ex - s.sx) + Math.PI * 0.5 + (rand() - 0.5) * 1.1;
+          drawPoplarLeaf(px, py, sz, rot, leafPal[Math.floor(rand() * leafPal.length)]);
+        }
+      }
+      // Crown tip leaves
+      for (let k = 0; k < 5; k++) {
+        drawPoplarLeaf(
+          w * 0.5 + (rand() - 0.5) * 44,
+          lerp(66, 138, rand()),
+          lerp(32, 48, rand()),
+          (rand() - 0.5) * 1.1,
+          leafPal[Math.floor(rand() * leafPal.length)]
+        );
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    // 2J. Himalayan Autumn Scrub, Wild Sedge Grass & Fern Tuft Alpha Atlas (256x256)
+    function createScrubGrassTexture() {
+      const w = 256, h = 256;
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      const rand = mulberry32(61903);
+      ctx.clearRect(0, 0, w, h);
+
+      const bladePal = ['#7d7341', '#9c8647', '#666a3c', '#b4924c', '#5b5b36', '#8d6e3d', '#c2a65b'];
+      for (let i = 0; i < 42; i++) {
+        const bx = lerp(24, w - 24, rand());
+        const bh = lerp(110, 232, Math.pow(rand(), 0.7));
+        const bend = (bx - w * 0.5) * lerp(0.55, 1.35, rand()) + (rand() - 0.5) * 44;
+        const bw = lerp(3.0, 6.2, rand());
+        ctx.fillStyle = bladePal[Math.floor(rand() * bladePal.length)];
+        ctx.beginPath();
+        ctx.moveTo(bx - bw, h);
+        ctx.quadraticCurveTo(bx + bend * 0.45 - bw * 0.5, h - bh * 0.55, bx + bend, h - bh);
+        ctx.quadraticCurveTo(bx + bend * 0.45 + bw * 0.5, h - bh * 0.55, bx + bw, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    // 2K. Far Riverbank & Hillside Himalayan Tree Silhouette Atlas (256x384, Cedar + Autumn Deciduous)
+    function createFarTreeAtlasTexture() {
+      const w = 256, h = 384;
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      const rand = mulberry32(71319);
+      ctx.clearRect(0, 0, w, h);
+
+      // Tapered dark trunk up lower half
+      ctx.fillStyle = '#3f352b';
+      ctx.beginPath();
+      ctx.moveTo(w * 0.46, h);
+      ctx.lineTo(w * 0.485, h * 0.25);
+      ctx.lineTo(w * 0.515, h * 0.25);
+      ctx.lineTo(w * 0.54, h);
+      ctx.closePath();
+      ctx.fill();
+
+      // Layered feathery Himalayan conifer/autumn bough clusters (natural jagged silhouette, zero spheres)
+      const tiers = 16;
+      for (let t = 0; t < tiers; t++) {
+        const u = t / (tiers - 1); // 0 = bottom canopy, 1 = crown spire
+        const cy = lerp(h * 0.84, h * 0.08, u);
+        const spanX = lerp(w * 0.44, w * 0.09, Math.pow(u, 0.82)) * lerp(0.82, 1.18, rand());
+        const sprigs = Math.round(lerp(24, 9, u));
+        for (let s = 0; s < sprigs; s++) {
+          const side = (s / Math.max(1, sprigs - 1)) * 2 - 1;
+          const px = w * 0.5 + side * spanX * lerp(0.35, 1.05, rand());
+          const py = cy + Math.abs(side) * lerp(4, 18, rand()) + (rand() - 0.5) * 14;
+          const rx = lerp(12, 24, rand()) * (1.0 - u * 0.45);
+          const ry = lerp(6, 13, rand()) * (1.0 - u * 0.35);
+          const shade = lerp(0.58, 1.14, u * 0.55 + (0.5 - side * 0.28) * 0.45) * lerp(0.86, 1.12, rand());
+          const v = clamp(Math.round(178 * shade), 68, 240);
+          ctx.fillStyle = `rgb(${v},${clamp(Math.round(v * 0.98), 64, 236)},${clamp(Math.round(v * 0.88), 52, 215)})`;
+          ctx.beginPath();
+          ctx.ellipse(px, py, rx, ry, side * 0.45 + (rand() - 0.5) * 0.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    // =========================================================================
+    // 3. EXACT SPATIAL SPLINE & VALLEY TERRAIN MATH
+    // =========================================================================
+    const BOARDWALK = {
+      zStart: -18.0,
+      zEnd: 24.0,
+      deckY: 1.45,
+      width: 1.65,
+      halfW: 0.825,
+      railOffset: 0.78,
+      railHeight: 0.96,
+      waterY: -0.35,
+    };
+
+    // Gentle natural S-curve in X between -0.8m and +0.85m weaving past giant poplar trunks
+    function boardwalkCenterX(z) {
+      const zClamped = clamp(z, -24, 34);
+      return 0.54 * Math.sin(zClamped * 0.145) + 0.26 * Math.cos(zClamped * 0.08 - 0.45);
+    }
+
+    function boardwalkSlopeX(z) {
+      const eps = 0.05;
+      return (boardwalkCenterX(z + eps) - boardwalkCenterX(z - eps)) / (2 * eps);
+    }
+
+    function boardwalkFrame(z) {
+      const cx = boardwalkCenterX(z);
+      const slope = boardwalkSlopeX(z);
+      const invLen = 1 / Math.hypot(slope, 1);
+      // Forward tangent along +Z
+      const tx = slope * invLen, tz = invLen;
+      // Right vector (+X side) perpendicular to tangent
+      const rx = invLen, rz = -slope * invLen;
+      const yaw = Math.atan2(tx, tz);
+      return { cx, tx, tz, rx, rz, yaw };
+    }
+
+    // Retaining wall base X (slight organic contour around +3.3m)
+    function retainingWallBaseX(z) {
+      return 3.32 + 0.12 * Math.sin(z * 0.17 + 0.4);
+    }
+
+    // Unified valley terrain height function (Phase 1 corridor + natural receding North spurs & South sunrise hills)
+    function getTerrainHeight(x, z) {
+      const cx = boardwalkCenterX(z);
+      const wallBaseX = retainingWallBaseX(z);
+      const micro = (fbm2D(x * 0.16, z * 0.16, 3) - 0.5) * 0.24;
+
+      // Smooth South (-Z, sunrise) enclosing Himalayan hill range (0 inside walkable corridor z > -85)
+      const southT = smoothstep(-85.0, -240.0, z);
+      const southHills = southT * (
+        46.0 + 78.0 * southT
+        + ridged2D(x * 0.009 + 1.3, z * 0.011 - 0.7, 4) * 52.0
+        + (fbm2D(x * 0.025, z * 0.025, 3) - 0.5) * 18.0
+      );
+      // Natural North (+Z, sunset) ridge taper so West & East mountains roll into hazy foothills instead of cutting off
+      const northRollW = lerp(1.0, 0.22, smoothstep(130.0, 440.0, z));
+      const northRollE = lerp(1.0, 0.28, smoothstep(140.0, 440.0, z));
+
+      // 1. Far towering Himalayan mountain wall (X < -76m)
+      if (x < -76.0) {
+        const distIn = -76.0 - x; // 0 .. 384m
+        const normD = clamp(distIn / 365.0, 0, 1);
+        const spurWave = 0.88 + 0.18 * Math.sin(z * 0.017 + 0.5) + 0.10 * Math.cos(z * 0.038);
+        const baseSlope = 2.2 + Math.pow(normD, 1.16) * 146.0 * spurWave * northRollW;
+        const ridgeMajor = ridged2D(x * 0.010 + 1.4, z * 0.012 - 0.8, 4) * 38.0 * smoothstep(0.02, 0.35, normD) * northRollW;
+        const gullyFine = Math.sin(z * 0.088 + fbm2D(x * 0.028, z * 0.028, 2) * 3.2) * 5.6 * smoothstep(0.05, 0.45, normD) * northRollW;
+        return baseSlope + ridgeMajor + gullyFine + southHills * 0.72;
+      }
+
+      // 2. Far sandy/pebble riverbank embankment (-76m <= X < -66m)
+      if (x < -66.0) {
+        const t = smoothstep(-66.0, -73.0, x);
+        return lerp(-0.45, 2.2, t) + micro * 0.6 + southHills;
+      }
+
+      // 3. Beas River channel bed (-66m <= X < -11m)
+      if (x < -11.0) {
+        const edgeL = smoothstep(-11.0, -18.0, x);
+        const edgeR = smoothstep(-66.0, -59.0, x);
+        const depth = Math.min(edgeL, edgeR);
+        return lerp(-0.42, -1.75, depth) + micro * 0.5 + southHills;
+      }
+
+      // 4. Near sloping cobble & leaf riverbank (-11m <= X < cx - 2.3m)
+      const bundOuterX = cx - 2.3;
+      if (x < bundOuterX) {
+        const t = smoothstep(-11.0, bundOuterX, x);
+        return lerp(-0.42, 0.56, t) + micro * 0.55 + southHills;
+      }
+
+      const inBoardwalkZ = smoothstep(-21.0, -17.5, z) * (1.0 - smoothstep(23.5, 26.8, z));
+
+      let yBoardwalkZone;
+      if (x < cx - 1.15) {
+        const t = smoothstep(bundOuterX, cx - 1.15, x);
+        yBoardwalkZone = lerp(0.56, 1.12, t) + micro * 0.25;
+      } else if (x < wallBaseX) {
+        const ditchT = smoothstep(cx - 1.15, cx + 1.1, x);
+        const riseWall = smoothstep(wallBaseX - 0.7, wallBaseX, x);
+        yBoardwalkZone = lerp(1.05, 0.65, ditchT) + riseWall * 0.14 + micro * 0.28;
+      } else if (x < wallBaseX + 0.75) {
+        const t = smoothstep(wallBaseX, wallBaseX + 0.72, x);
+        yBoardwalkZone = lerp(0.75, 4.2, t);
+      } else if (x < 14.5) {
+        yBoardwalkZone = 4.2 + smoothstep(11.5, 14.5, x) * 1.1;
+      } else {
+        const dUp = x - 14.5;
+        const nUp = clamp(dUp / 160.0, 0, 1);
+        yBoardwalkZone = 5.3 + (Math.pow(nUp, 1.05) * 86.0 + ridged2D(x * 0.014, z * 0.014, 3) * 20.0 * smoothstep(0.05, 0.4, nUp)) * northRollE;
+      }
+
+      let yTrailZone;
+      const trailUndul = 0.12 * Math.sin(z * 0.21) + 0.07 * Math.cos(x * 0.35 + z * 0.12);
+      if (x < cx - 1.1) {
+        const t = smoothstep(bundOuterX, cx - 1.1, x);
+        yTrailZone = lerp(0.56, 1.16, t) + trailUndul * 0.5;
+      } else if (x < 5.5) {
+        const slopeUp = smoothstep(cx - 1.1, 5.5, x) * 0.24;
+        yTrailZone = 1.14 + slopeUp + trailUndul + micro * 0.22;
+      } else if (x < 6.4) {
+        const t = smoothstep(5.5, 6.4, x);
+        yTrailZone = lerp(1.38, 2.38, t);
+      } else {
+        const dUp = x - 6.4;
+        const nUp = clamp(dUp / 165.0, 0, 1);
+        yTrailZone = 2.38 + (Math.pow(nUp, 1.05) * 82.0 + ridged2D(x * 0.014, z * 0.014, 3) * 18.0 * smoothstep(0.05, 0.4, nUp)) * northRollE;
+      }
+
+      return lerp(yTrailZone, yBoardwalkZone, inBoardwalkZ) + southHills;
+    }
+
+    // Walkable surface height for the first-person player camera
+    function getWalkSurfaceY(x, z) {
+      const cx = boardwalkCenterX(z);
+      const dx = Math.abs(x - cx);
+      // On main wooden boardwalk deck
+      if (z >= BOARDWALK.zStart && z <= BOARDWALK.zEnd && dx <= BOARDWALK.halfW + 0.12) {
+        return BOARDWALK.deckY;
+      }
+      // North 2-step wooden transition ramp (Z = 24.0 -> 25.6)
+      if (z > BOARDWALK.zEnd && z <= BOARDWALK.zEnd + 1.6 && dx <= BOARDWALK.halfW + 0.25) {
+        const t = (z - BOARDWALK.zEnd) / 1.6;
+        return lerp(BOARDWALK.deckY, getTerrainHeight(x, BOARDWALK.zEnd + 1.6), t);
+      }
+      // South 2-step wooden transition ramp (Z = -19.6 -> -18.0)
+      if (z < BOARDWALK.zStart && z >= BOARDWALK.zStart - 1.6 && dx <= BOARDWALK.halfW + 0.25) {
+        const t = (BOARDWALK.zStart - z) / 1.6;
+        return lerp(BOARDWALK.deckY, getTerrainHeight(x, BOARDWALK.zStart - 1.6), t);
+      }
+      return getTerrainHeight(x, z);
+    }
+
+    // Helper: orient a unit box (1x1x1) cleanly between two 3D points p0 and p1
+    const _vDir = new THREE.Vector3();
+    const _vMid = new THREE.Vector3();
+    const _qRot = new THREE.Quaternion();
+    const _vZ = new THREE.Vector3(0, 0, 1);
+    const _vScale = new THREE.Vector3();
+    function composeBarMatrix(p0, p1, widthX, heightY, outMat) {
+      _vDir.subVectors(p1, p0);
+      const len = _vDir.length();
+      _vMid.addVectors(p0, p1).multiplyScalar(0.5);
+      _vDir.normalize();
+      _qRot.setFromUnitVectors(_vZ, _vDir);
+      _vScale.set(widthX, heightY, len);
+      outMat.compose(_vMid, _qRot, _vScale);
+    }
+
+    // =========================================================================
+    // 4. SCENE, RENDERER, LIGHTING & SKY DOME (PHASE 1 DAYLIGHT REFERENCE)
+    // =========================================================================
+    const canvas = document.getElementById('viewport');
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); // Intel iGPU sweet spot
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const scene = new THREE.Scene();
+    scene.background = null;
+    // Crisp late-autumn Himalayan valley haze
+    scene.fog = new THREE.FogExp2(0xafc4d6, 0.00175);
+
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1450);
+
+    // Late-autumn afternoon directional sun shining across/above the far mountain ridge
+    const sunDir = new THREE.Vector3(-0.62, 0.54, 0.56).normalize();
+    const sunLight = new THREE.DirectionalLight(0xfff1d6, 2.35);
+    sunLight.position.copy(sunDir).multiplyScalar(95);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 15;
+    sunLight.shadow.camera.far = 220;
+    const sBound = 46;
+    sunLight.shadow.camera.left = -sBound;
+    sunLight.shadow.camera.right = sBound;
+    sunLight.shadow.camera.top = sBound;
+    sunLight.shadow.camera.bottom = -sBound;
+    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.normalBias = 0.025;
+    scene.add(sunLight);
+    scene.add(sunLight.target);
+    sunLight.target.position.set(2, 2, 4);
+
+    // Cool sky-blue hemisphere fill + subtle warm autumn leaf ground bounce
+    const hemiLight = new THREE.HemisphereLight(0x9ec7eb, 0x6e593e, 0.92);
+    scene.add(hemiLight);
+
+    // Subtle secondary bounce light off the sunlit opposite ridge into the cottage veranda & cobble wall
+    const bounceLight = new THREE.DirectionalLight(0xd9b892, 0.35);
+    bounceLight.position.set(-40, 12, -25);
+    scene.add(bounceLight);
+
+    // Lightweight warm cottage/boardwalk twilight bounce light (intensity 0 by day, fades on at dusk/night)
+    const twilightLight = new THREE.PointLight(0xffad58, 0.0, 26, 1.5);
+    twilightLight.position.set(3.2, 6.8, 2.5);
+    scene.add(twilightLight);
+    const duskEmissiveMaterials = [];
+
+    // Placeholder Phase 1 Autumn Sky Dome (structured cleanly for Phase 4 fishbowl_dome drop-in)
+    function buildSkyDome() {
+      const skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        uniforms: {
+          uSunDir: { value: sunDir.clone() },
+          uTime: { value: 0 },
+        },
+        vertexShader: /* glsl */ `
+          varying vec3 vDir;
+          void main() {
+            vDir = normalize(position);
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform vec3 uSunDir;
+          uniform float uTime;
+          varying vec3 vDir;
+
+          float hash(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+          }
+          float noise(vec2 p) {
+            vec2 i = floor(p), f = fract(p);
+            vec2 u = f * f * (3.0 - 2.0 * f);
+            return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+                       mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+          }
+          float fbm(vec2 p) {
+            float v = 0.0, a = 0.5;
+            for (int i = 0; i < 4; i++) {
+              v += a * noise(p);
+              p = mat2(1.6, 1.2, -1.2, 1.6) * p + vec2(3.1, 1.7);
+              a *= 0.5;
+            }
+            return v;
+          }
+
+          void main() {
+            vec3 rd = normalize(vDir);
+            float h = clamp(rd.y, 0.0, 1.0);
+            vec3 zenith = vec3(0.24, 0.48, 0.78);
+            vec3 midSky = vec3(0.55, 0.72, 0.88);
+            vec3 horiz  = vec3(0.78, 0.85, 0.91);
+            vec3 warmH  = vec3(0.95, 0.88, 0.78);
+
+            float sunDot = max(dot(rd, normalize(uSunDir)), 0.0);
+            vec3 col = mix(horiz, midSky, smoothstep(0.0, 0.34, h));
+            col = mix(col, zenith, smoothstep(0.25, 0.88, h));
+            col = mix(col, warmH, pow(sunDot, 2.4) * exp(-h * 3.8) * 0.62);
+            col += vec3(1.0, 0.94, 0.82) * (pow(sunDot, 28.0) * 0.25 + smoothstep(0.9985, 0.9996, sunDot) * 0.85);
+
+            // Subtle late-autumn wispy sunlit cloud bands (Phase 4 replaces with volumetric 3D clouds)
+            if (rd.y > 0.03) {
+              vec2 uv = rd.xz / (rd.y + 0.16) * 0.55 + vec2(uTime * 0.004, uTime * 0.002);
+              float n = fbm(uv * vec2(1.4, 0.75));
+              float band = smoothstep(0.46, 0.78, n) * smoothstep(0.03, 0.22, rd.y) * smoothstep(0.95, 0.28, rd.y);
+              vec3 cLit = mix(vec3(0.92, 0.93, 0.95), vec3(1.0, 0.96, 0.89), pow(sunDot, 1.6));
+              col = mix(col, cLit, band * 0.55);
+            }
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(720, 32, 18), skyMat);
+      mesh.frustumCulled = false;
+      mesh.userData.skipClay = true;
+      scene.add(mesh);
+      return { mesh, material: skyMat };
+    }
+    // const skyDome = buildSkyDome();
+
+    // Generate shared PBR procedural texture sets once
+    const texStoneWall = createRiverStoneWallTextures();
+    const texPlank = createWeatheredPlankTextures();
+    const texDarkWood = createDarkTimberTextures();
+    const texBark = createPoplarBarkTextures();
+    const texAutumnGround = createAutumnGroundTextures();
+    const texRoofDark = createCorrugatedRoofTextures('#3c3533', '#231f1e', '#584f4c');
+    const texRoofPink = createCorrugatedRoofTextures('#d98fa3', '#b36b80', '#efb0c2');
+    const texStucco = createStuccoTexture();
+    const texMountain = createMountainTexture();
+    const texAutumnSprig = createAutumnSprigTexture();
+    const texScrubGrass = createScrubGrassTexture();
+    const texFarTree = createFarTreeAtlasTexture();
+
+    // =========================================================================
+    // 5. VALLEY TERRAIN, COBBLES, BEAS RIVER & HIMALAYAN MOUNTAIN WALL BUILDER
+    // =========================================================================
+    const valleyGroup = new THREE.Group();
+    scene.add(valleyGroup);
+
+    // 5A. Near Valley Floor, Leafy Trail, Riverbank & Far Bank Embankment
+    // 5A. Extended Seamless Valley Floor (High-res boardwalk corridor warping smoothly to Z=[-245..+455], X=[-77..+165])
+    function buildNearValleyTerrain() {
+      const segX = 128, segZ = 180;
+      const geo = new THREE.PlaneGeometry(1, 1, segX, segZ);
+      geo.rotateX(-Math.PI / 2);
+
+      const mapX = (u) => {
+        if (u < 0.22) return lerp(-77.0, -14.0, u / 0.22);
+        if (u < 0.68) return lerp(-14.0, 18.0, (u - 0.22) / 0.46);
+        return lerp(18.0, 165.0, (u - 0.68) / 0.32);
+      };
+      const mapZ = (u) => {
+        if (u < 0.22) return lerp(-245.0, -35.0, u / 0.22);
+        if (u < 0.68) return lerp(-35.0, 55.0, (u - 0.22) / 0.46);
+        return lerp(55.0, 455.0, (u - 0.68) / 0.32);
+      };
+
+      const pos = geo.attributes.position;
+      const uv = geo.attributes.uv;
+      const colors = new Float32Array(pos.count * 3);
+      const col = new THREE.Color();
+
+      for (let i = 0; i < pos.count; i++) {
+        const x = mapX(pos.getX(i) + 0.5);
+        const z = mapZ(pos.getZ(i) + 0.5);
+        const y = getTerrainHeight(x, z);
+        pos.setXYZ(i, x, y, z);
+        // World-space UVs preserve consistent leaf/gravel tile density across warped outer edges
+        uv.setXY(i, x / 115.0, z / 230.0);
+
+        const cx = boardwalkCenterX(z);
+        const n = fbm2D(x * 0.22, z * 0.22, 3);
+        const hillBlend = smoothstep(8.0, 42.0, y);
+
+        if (y > 4.0 && z < -95.0) {
+          // South sunrise-enclosing Himalayan hills (olive-ochre alpine slope, zero yellow leaf carpet)
+          col.setRGB(lerp(0.42, 0.66, hillBlend) + n * 0.08, lerp(0.44, 0.56, hillBlend) + n * 0.06, lerp(0.32, 0.42, hillBlend));
+        } else if (x < -65.5) {
+          // Far sandy/pebble embankment
+          col.setRGB(0.68 + n * 0.1, 0.64 + n * 0.08, 0.56 + n * 0.07);
+        } else if (x < -10.5 && y < 0.2) {
+          // Deep wet glacial slate riverbed (prevents yellow dry leaves showing underwater)
+          col.setRGB(0.16 + n * 0.06, 0.21 + n * 0.06, 0.23 + n * 0.06);
+        } else if (x < cx - 5.2) {
+          // Lower cobble beach (wet grey stones blending into autumn leaves)
+          const t = smoothstep(-10.5, cx - 5.2, x);
+          col.setRGB(lerp(0.38, 0.86, t) + n * 0.08, lerp(0.39, 0.74, t) + n * 0.06, lerp(0.39, 0.52, t));
+        } else if (x < 5.6) {
+          // Upper leaf-carpeted bank, drainage ditch & leafy footpath
+          const warmth = 0.84 + n * 0.26;
+          // Subtle brighter pale-ochre leaf footpath trail center for Z > 24
+          const onTrail = smoothstep(23.0, 26.5, z) * (1.0 - smoothstep(0.6, 2.2, Math.abs(x - (cx + 1.0))));
+          col.setRGB(
+            clamp(warmth + onTrail * 0.12, 0, 1.15),
+            clamp(warmth * 0.86 + onTrail * 0.10, 0, 1.1),
+            clamp(warmth * 0.62 + onTrail * 0.06, 0, 1.0)
+          );
+        } else {
+          // Uphill terrace & hillside behind retaining wall
+          col.setRGB(0.62 + n * 0.16, 0.59 + n * 0.14, 0.44 + n * 0.10);
+        }
+
+        colors[i * 3] = col.r;
+        colors[i * 3 + 1] = col.g;
+        colors[i * 3 + 2] = col.b;
+      }
+
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+
+      const mat = new THREE.MeshStandardMaterial({
+        map: texAutumnGround.map,
+        bumpMap: texAutumnGround.bumpMap,
+        bumpScale: 0.06,
+        vertexColors: true,
+        roughness: 0.92,
+        metalness: 0.0,
+      });
+      mat.userData.roamerAerial = { startDist: 85.0, endDist: 460.0, alpenglow: 0.35 };
+
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.receiveShadow = true;
+      valleyGroup.add(mesh);
+      return mesh;
+    }
+    buildNearValleyTerrain();
+
+    // 5B. Extended Natural Himalayan Mountain Wall (X = -75m to -460m, Z = -280m to +460m, zero cut-offs & zero cones)
+    function buildHimalayanMountainWall() {
+      const segX = 80, segZ = 128;
+      const xMin = -460, xMax = -75;
+      const zMin = -280, zMax = 460;
+      const geo = new THREE.PlaneGeometry(xMax - xMin, zMax - zMin, segX, segZ);
+      geo.rotateX(-Math.PI / 2);
+
+      const pos = geo.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i) + (xMin + xMax) * 0.5;
+        const z = pos.getZ(i) + (zMin + zMax) * 0.5;
+        const y = getTerrainHeight(x, z);
+        pos.setXYZ(i, x, y, z);
+
+        const hNorm = clamp(y / 160.0, 0, 1);
+        const gully = fbm2D(x * 0.025, z * 0.032, 3);
+        const r = lerp(0.56, 0.88, hNorm) + (gully - 0.5) * 0.16;
+        const g = lerp(0.52, 0.72, hNorm) + (gully - 0.5) * 0.12;
+        const b = lerp(0.45, 0.54, hNorm) + (gully - 0.5) * 0.08;
+        colors[i * 3] = clamp(r, 0.25, 1.0);
+        colors[i * 3 + 1] = clamp(g, 0.25, 0.95);
+        colors[i * 3 + 2] = clamp(b, 0.22, 0.88);
+      }
+
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+
+      const mat = new THREE.MeshStandardMaterial({
+        map: texMountain,
+        vertexColors: true,
+        roughness: 0.96,
+        metalness: 0.0,
+      });
+      mat.map = texMountain.clone();
+      mat.map.repeat.set(7, 10);
+      mat.map.needsUpdate = true;
+      mat.userData.roamerAerial = { startDist: 95.0, endDist: 520.0, alpenglow: 0.85 };
+      const mesh = new THREE.Mesh(geo, mat);
+      valleyGroup.add(mesh);
+    }
+    buildHimalayanMountainWall();
+
+    // 5C. Distant Steel High-Voltage Lattice Transmission Tower on Far Lower Slope
+    function buildTransmissionTowers() {
+      const steelMat = new THREE.MeshStandardMaterial({
+        color: 0x5c646d,
+        roughness: 0.65,
+        metalness: 0.55,
+      });
+
+      const barGeos = [];
+      const addTower = (tx, tz, scale = 1.0) => {
+        const baseY = getTerrainHeight(tx, tz) - 0.8;
+        const h = 24 * scale;
+        const wBot = 3.2 * scale, wMid = 1.6 * scale, wTop = 0.65 * scale;
+        const levels = [
+          { y: 0, w: wBot },
+          { y: h * 0.35, w: lerp(wBot, wMid, 0.6) },
+          { y: h * 0.68, w: wMid },
+          { y: h * 0.88, w: wTop * 1.35 },
+          { y: h, w: wTop },
+        ];
+        const matTmp = new THREE.Matrix4();
+        const addBar = (p0, p1, thick = 0.16 * scale) => {
+          const g = new THREE.BoxGeometry(1, 1, 1);
+          composeBarMatrix(p0, p1, thick, thick, matTmp);
+          g.applyMatrix4(matTmp);
+          barGeos.push(g);
+        };
+
+        const corners = (lv) => [
+          new THREE.Vector3(tx - lv.w, baseY + lv.y, tz - lv.w),
+          new THREE.Vector3(tx + lv.w, baseY + lv.y, tz - lv.w),
+          new THREE.Vector3(tx + lv.w, baseY + lv.y, tz + lv.w),
+          new THREE.Vector3(tx - lv.w, baseY + lv.y, tz + lv.w),
+        ];
+
+        for (let l = 0; l < levels.length - 1; l++) {
+          const c0 = corners(levels[l]);
+          const c1 = corners(levels[l + 1]);
+          for (let k = 0; k < 4; k++) {
+            const kn = (k + 1) % 4;
+            // Corner legs
+            addBar(c0[k], c1[k], 0.22 * scale);
+            // Horizontal ring + X bracing
+            addBar(c1[k], c1[kn], 0.15 * scale);
+            addBar(c0[k], c1[kn], 0.12 * scale);
+            addBar(c0[kn], c1[k], 0.12 * scale);
+          }
+        }
+        // Two wide steel cross-arms for power lines
+        for (const [armFrac, armSpan] of [[0.72, 6.2 * scale], [0.89, 4.8 * scale]]) {
+          const ay = baseY + h * armFrac;
+          addBar(new THREE.Vector3(tx, ay, tz - armSpan), new THREE.Vector3(tx, ay, tz + armSpan), 0.24 * scale);
+          addBar(new THREE.Vector3(tx, ay + 1.4 * scale, tz), new THREE.Vector3(tx, ay, tz - armSpan), 0.14 * scale);
+          addBar(new THREE.Vector3(tx, ay + 1.4 * scale, tz), new THREE.Vector3(tx, ay, tz + armSpan), 0.14 * scale);
+        }
+      };
+
+      addTower(-140, 55, 1.0);
+      addTower(-155, -72, 0.92);
+
+      const merged = mergeGeometriesSimple(barGeos);
+      const mesh = new THREE.Mesh(merged, steelMat);
+      valleyGroup.add(mesh);
+    }
+    buildTransmissionTowers();
+
+    // 5D. Instanced River Boulders (Bank + Shallow Waterline + Mid-Stream Shoals)
+    const boulderPositionsForFoam = [];
+    function buildRiverBoulders() {
+      const rand = mulberry32(6041);
+      // Smooth sub-angular river boulder geometry (low-poly faceted icosahedron smoothed)
+      const bGeo = new THREE.IcosahedronGeometry(0.5, 1);
+      const bPos = bGeo.attributes.position;
+      for (let i = 0; i < bPos.count; i++) {
+        const vx = bPos.getX(i), vy = bPos.getY(i), vz = bPos.getZ(i);
+        const s = 0.85 + 0.28 * valueNoise2D(vx * 3.2 + vz * 2.1, vy * 3.2);
+        bPos.setXYZ(i, vx * s * 1.18, vy * s * 0.72, vz * s * 1.05);
+      }
+      bGeo.computeVertexNormals();
+
+      const bMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.78,
+        metalness: 0.04,
+      });
+
+      const count = 210;
+      const inst = new THREE.InstancedMesh(bGeo, bMat, count);
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+
+      const dummy = new THREE.Object3D();
+      const col = new THREE.Color();
+      let idx = 0;
+
+      // 1) Cobble beach & shallow waterline boulders (X = -13.5m .. -2.5m)
+      for (let i = 0; i < 155; i++) {
+        const z = lerp(-46, 56, rand());
+        const cx = boardwalkCenterX(z);
+        const tShore = rand();
+        const x = lerp(-14.0, cx - 2.35, Math.pow(tShore, 0.82));
+        const y = getTerrainHeight(x, z);
+        const sc = lerp(0.32, 1.25, Math.pow(rand(), 1.6));
+        dummy.position.set(x, y + sc * 0.16, z);
+        dummy.rotation.set(rand() * 0.5, rand() * Math.PI * 2, rand() * 0.5);
+        dummy.scale.set(sc * lerp(0.85, 1.35, rand()), sc * lerp(0.65, 1.05, rand()), sc * lerp(0.85, 1.35, rand()));
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+
+        // Wet dark slate near/below waterline, lighter dusty grey-buff higher up bank
+        const wet = 1.0 - smoothstep(-0.35, 0.15, y);
+        const baseL = lerp(0.56, 0.30, wet) * lerp(0.82, 1.18, rand());
+        col.setRGB(baseL * lerp(1.03, 0.94, wet), baseL, baseL * lerp(0.95, 1.06, wet));
+        inst.setColorAt(idx, col);
+        if (x < -10.0 && sc > 0.75) boulderPositionsForFoam.push([x, z, sc]);
+        idx++;
+      }
+
+      // 2) Shallow mid-stream protruding shoal boulders (X = -14m .. -54m)
+      for (let i = 0; i < 30; i++) {
+        const z = lerp(-55, 65, rand());
+        const x = lerp(-52, -14, rand());
+        const sc = lerp(0.75, 1.85, rand());
+        dummy.position.set(x, BOARDWALK.waterY + sc * 0.08, z);
+        dummy.rotation.set(rand() * 0.3, rand() * Math.PI * 2, rand() * 0.3);
+        dummy.scale.set(sc * 1.2, sc * 0.55, sc * 1.1);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+        col.setRGB(0.28 + rand() * 0.12, 0.30 + rand() * 0.12, 0.32 + rand() * 0.12);
+        inst.setColorAt(idx, col);
+        boulderPositionsForFoam.push([x, z, sc]);
+        idx++;
+      }
+
+      // 3) Scattered cobbles in the uphill drainage ditch under/beside the boardwalk
+      for (let i = 0; i < 25; i++) {
+        const z = lerp(-20, 26, rand());
+        const cx = boardwalkCenterX(z);
+        const x = lerp(cx + 0.95, retainingWallBaseX(z) - 0.25, rand());
+        const y = getTerrainHeight(x, z);
+        const sc = lerp(0.24, 0.58, rand());
+        dummy.position.set(x, y + sc * 0.12, z);
+        dummy.rotation.set(rand() * 0.6, rand() * Math.PI * 2, rand() * 0.6);
+        dummy.scale.set(sc, sc * 0.72, sc * 1.1);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+        const l = lerp(0.42, 0.64, rand());
+        col.setRGB(l * 1.04, l, l * 0.94);
+        inst.setColorAt(idx, col);
+        idx++;
+      }
+
+      inst.instanceMatrix.needsUpdate = true;
+      inst.instanceColor.needsUpdate = true;
+      valleyGroup.add(inst);
+    }
+    buildRiverBoulders();
+
+    // 5E. Beas River Channel (Straight Phase 1 channel extended cleanly to Z = -155..+465; upgraded to GLSL3 in roamer_sky_bridge)
+    function buildBeasRiver() {
+      const riverGeo = new THREE.PlaneGeometry(60, 620, 36, 128);
+      riverGeo.rotateX(-Math.PI / 2);
+      riverGeo.translate(-38.5, BOARDWALK.waterY, 155.0);
+
+      const riverMat = new THREE.ShaderMaterial({
+        transparent: true,
+        uniforms: {
+          uTime: { value: 0 },
+          uSunDir: { value: sunDir.clone() },
+          uFogColor: { value: scene.fog.color.clone() },
+          uFogDensity: { value: scene.fog.density },
+        },
+        vertexShader: /* glsl */ `
+          varying vec3 vWorldPos;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uTime;
+          uniform vec3 uSunDir;
+          uniform vec3 uFogColor;
+          uniform float uFogDensity;
+          varying vec3 vWorldPos;
+
+          float hash(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+          }
+          float noise(vec2 p) {
+            vec2 i = floor(p), f = fract(p);
+            vec2 u = f * f * (3.0 - 2.0 * f);
+            return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+                       mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+          }
+          float fbm(vec2 p) {
+            float v = 0.0, a = 0.5;
+            for (int i = 0; i < 3; i++) {
+              v += a * noise(p);
+              p = p * 2.07 + vec2(1.7, 9.2);
+              a *= 0.5;
+            }
+            return v;
+          }
+
+          void main() {
+            // Directional Himalayan river current flowing along +Z -> -Z
+            vec2 p1 = vWorldPos.xz * vec2(0.24, 0.09) + vec2(0.0, uTime * 0.95);
+            vec2 p2 = vWorldPos.xz * vec2(0.55, 0.22) + vec2(uTime * 0.14, uTime * 1.65);
+            float r1 = fbm(p1);
+            float r2 = fbm(p2);
+            float ripple = r1 * 0.6 + r2 * 0.4;
+
+            // Perturbed surface normal for lively glacial current glints
+            float eps = 0.35;
+            float rx = fbm(p1 + vec2(eps, 0.0)) - r1;
+            float rz = fbm(p1 + vec2(0.0, eps)) - r1;
+            vec3 N = normalize(vec3(-rx * 1.45, 1.0, -rz * 1.25));
+            vec3 V = normalize(cameraPosition - vWorldPos);
+            float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+
+            // Icy slate-turquoise glacial Beas River base color
+            float edgeDist = min(abs(vWorldPos.x - (-10.2)), abs(vWorldPos.x - (-66.5)));
+            float shallow = 1.0 - smoothstep(0.0, 6.5, edgeDist);
+            vec3 deepCol    = vec3(0.14, 0.27, 0.31);
+            vec3 shallowCol = vec3(0.24, 0.35, 0.34);
+            vec3 skyRefl    = vec3(0.66, 0.78, 0.88);
+            vec3 waterCol   = mix(deepCol, shallowCol, shallow);
+            waterCol = mix(waterCol, skyRefl, clamp(0.18 + fresnel * 0.72, 0.0, 0.88));
+
+            // Crisp sun specular sparkle on rushing riffles
+            vec3 H = normalize(normalize(uSunDir) + V);
+            float spec = pow(max(dot(N, H), 0.0), 110.0) * 1.15;
+            waterCol += vec3(1.0, 0.96, 0.88) * spec;
+
+            // Whitewater riffles & boulder wake foam streaks
+            float riffleMask = smoothstep(0.60, 0.80, ripple) * (0.45 + 0.55 * shallow);
+            float streak = smoothstep(0.64, 0.82, fbm(vWorldPos.xz * vec2(0.42, 0.06) + vec2(0.0, uTime * 1.4)));
+            float foam = clamp(riffleMask * 0.75 + streak * 0.45 + shallow * smoothstep(0.48, 0.72, r2) * 0.55, 0.0, 0.92);
+            waterCol = mix(waterCol, vec3(0.86, 0.90, 0.92), foam * 0.72);
+
+            // Match scene FogExp2
+            float dist = length(cameraPosition - vWorldPos);
+            float fogF = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
+            waterCol = mix(waterCol, uFogColor, clamp(fogF, 0.0, 1.0));
+
+            float edgeAlpha = smoothstep(0.0, 1.4, edgeDist);
+            gl_FragColor = vec4(waterCol, mix(0.65, 0.96, edgeAlpha));
+          }
+        `,
+      });
+
+      const mesh = new THREE.Mesh(riverGeo, riverMat);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 2;
+      mesh.userData.skipClay = true;
+      valleyGroup.add(mesh);
+      return { mesh, material: riverMat };
+    }
+    const beasRiver = buildBeasRiver();
+
+    // 5F. Far Riverbank, South Foothill & Hillside Himalayan Tree Belt (Textured 3-Card Silhouettes, 1 Draw Call)
+    function buildFarRiverbankTrees() {
+      const rand = mulberry32(3197);
+      const makeCard = (rotY) => {
+        const g = new THREE.PlaneGeometry(7.6, 11.2, 1, 1);
+        g.translate(0, 5.4, 0);
+        g.rotateY(rotY);
+        return g;
+      };
+      const treeGeo = mergeGeometriesSimple([
+        makeCard(0.0),
+        makeCard(Math.PI / 3),
+        makeCard((Math.PI * 2) / 3),
+      ]);
+      const treeMat = new THREE.MeshStandardMaterial({
+        map: texFarTree,
+        alphaTest: 0.36,
+        side: THREE.DoubleSide,
+        roughness: 0.92,
+        metalness: 0.0,
+      });
+      treeMat.userData.roamerAerial = { startDist: 90.0, endDist: 470.0, alpenglow: 0.25 };
+
+      const count = 260;
+      const trees = new THREE.InstancedMesh(treeGeo, treeMat, count);
+
+      const dummy = new THREE.Object3D();
+      const col = new THREE.Color();
+      const palette = [
+        [0.26, 0.34, 0.24], // deep Himalayan deodar cedar
+        [0.34, 0.40, 0.26], // conifer pine green
+        [0.62, 0.50, 0.27], // autumn poplar gold
+        [0.50, 0.45, 0.27], // olive-ochre alder
+        [0.55, 0.37, 0.23], // russet walnut
+      ];
+
+      let idx = 0;
+      const placeTree = (x, z, sMin, sMax) => {
+        if (idx >= count) return;
+        const y = getTerrainHeight(x, z);
+        const sc = lerp(sMin, sMax, rand());
+        dummy.position.set(x, y - 0.35, z);
+        dummy.rotation.set((rand() - 0.5) * 0.08, rand() * Math.PI * 2, (rand() - 0.5) * 0.08);
+        dummy.scale.set(sc * lerp(0.82, 1.24, rand()), sc * lerp(0.88, 1.35, rand()), sc);
+        dummy.updateMatrix();
+        trees.setMatrixAt(idx, dummy.matrix);
+        const p = palette[Math.floor(rand() * palette.length)];
+        const j = lerp(0.82, 1.16, rand());
+        col.setRGB(p[0] * j, p[1] * j, p[2] * j);
+        trees.setColorAt(idx, col);
+        idx++;
+      };
+
+      // 1) Far West riverbank wooded belt along straight Phase 1 far bank (155 trees)
+      for (let i = 0; i < 155; i++) {
+        const z = lerp(-155, 290, i / 154) + (rand() - 0.5) * 3.0;
+        const x = lerp(-86.0, -68.5, rand());
+        placeTree(x, z, 0.85, 1.65);
+      }
+      // 2) Wooded hillside behind the Himachali cottages & East V-notch flank (65 trees)
+      for (let i = 0; i < 65; i++) {
+        const z = lerp(-145, 270, rand());
+        const x = lerp(15.5, 62.0, Math.pow(rand(), 1.2));
+        placeTree(x, z, 0.90, 1.70);
+      }
+      // 3) South (-Z) sunrise-enclosing foothills framing the leafy trail background (40 trees)
+      for (let i = 0; i < 40; i++) {
+        const z = lerp(-210, -102, rand());
+        const x = lerp(-92, 42, rand());
+        placeTree(x, z, 0.95, 1.75);
+      }
+
+      trees.instanceMatrix.needsUpdate = true;
+      trees.instanceColor.needsUpdate = true;
+      valleyGroup.add(trees);
+    }
+    buildFarRiverbankTrees();
+
+    // =========================================================================
+    // 6. BOARDWALK BUILDER (PLANKS, SUBSTRUCTURE, DUAL X-BRACED RAILINGS, LEAVES)
+    // =========================================================================
+    const boardwalkGroup = new THREE.Group();
+    scene.add(boardwalkGroup);
+
+    function buildBoardwalk() {
+      const rand = mulberry32(104729);
+      const { zStart, zEnd, deckY, width, halfW, railOffset, railHeight } = BOARDWALK;
+
+      // 6A. ~212 Individual Weathered Transverse Deck Planks (InstancedMesh)
+      const plankDepth = 0.18;
+      const plankGap = 0.018;
+      const plankPitch = plankDepth + plankGap; // 0.198m
+      const plankCount = Math.floor((zEnd - zStart) / plankPitch) + 1;
+
+      const plankGeo = new THREE.BoxGeometry(width, 0.045, plankDepth);
+      const plankMat = new THREE.MeshStandardMaterial({
+        map: texPlank.map,
+        bumpMap: texPlank.bumpMap,
+        bumpScale: 0.018,
+        roughness: 0.88,
+        metalness: 0.02,
+      });
+      const plankInst = new THREE.InstancedMesh(plankGeo, plankMat, plankCount);
+      plankInst.castShadow = true;
+      plankInst.receiveShadow = true;
+
+      const dummy = new THREE.Object3D();
+      const col = new THREE.Color();
+
+      for (let i = 0; i < plankCount; i++) {
+        const z = zStart + i * plankPitch;
+        const fr = boardwalkFrame(z);
+        const yJitter = (rand() - 0.5) * 0.008; // +/- 4mm natural wear
+        dummy.position.set(fr.cx, deckY - 0.0225 + yJitter, z);
+        dummy.rotation.set(
+          (rand() - 0.5) * 0.014,
+          fr.yaw + (rand() - 0.5) * 0.012,
+          (rand() - 0.5) * 0.012
+        );
+        dummy.scale.set(1.0 + (rand() - 0.5) * 0.016, 1.0, 1.0);
+        dummy.updateMatrix();
+        plankInst.setMatrixAt(i, dummy.matrix);
+
+        // Subtle weathered silver-grey / pale-brown plank tone variation
+        const v = lerp(0.84, 1.12, rand());
+        const warm = lerp(0.95, 1.06, rand());
+        col.setRGB(v * warm, v * (0.98 + (warm - 1) * 0.4), v * (0.96 - (warm - 1) * 0.3));
+        plankInst.setColorAt(i, col);
+      }
+      plankInst.instanceMatrix.needsUpdate = true;
+      plankInst.instanceColor.needsUpdate = true;
+      boardwalkGroup.add(plankInst);
+
+      // 6B. North & South 2-Step Wooden Transition Ramps onto Leafy Riverbank Trail
+      const rampPlanks = [];
+      const addRamp = (zEdge, dirSign) => {
+        for (let s = 1; s <= 6; s++) {
+          const z = zEdge + dirSign * (s * 0.25);
+          const fr = boardwalkFrame(z);
+          const yStep = lerp(deckY - 0.04, getTerrainHeight(fr.cx, zEdge + dirSign * 1.65) + 0.02, s / 6);
+          const g = new THREE.BoxGeometry(width * 0.98, 0.05, 0.22);
+          g.rotateY(fr.yaw);
+          g.translate(fr.cx, yStep, z);
+          rampPlanks.push(g);
+        }
+      };
+      addRamp(zEnd, +1);
+      addRamp(zStart, -1);
+      const rampMesh = new THREE.Mesh(mergeGeometriesSimple(rampPlanks), plankMat);
+      rampMesh.castShadow = true;
+      rampMesh.receiveShadow = true;
+      boardwalkGroup.add(rampMesh);
+
+      // 6C. Substructure: Longitudinal Stringer Beams + Vertical Support Stilts every 2.2m
+      const subMat = new THREE.MeshStandardMaterial({
+        map: texDarkWood.map,
+        bumpMap: texDarkWood.bumpMap,
+        bumpScale: 0.02,
+        color: 0x6b5c50,
+        roughness: 0.92,
+      });
+
+      const bayLen = 1.95;
+      const numBays = Math.round((zEnd - zStart) / bayLen);
+      const unitBox = new THREE.BoxGeometry(1, 1, 1);
+      const stringerInst = new THREE.InstancedMesh(unitBox, subMat, numBays * 2);
+      stringerInst.castShadow = true;
+      stringerInst.receiveShadow = true;
+
+      const matTmp = new THREE.Matrix4();
+      let sIdx = 0;
+      for (let b = 0; b < numBays; b++) {
+        const z0 = lerp(zStart, zEnd, b / numBays);
+        const z1 = lerp(zStart, zEnd, (b + 1) / numBays);
+        const f0 = boardwalkFrame(z0);
+        const f1 = boardwalkFrame(z1);
+        for (const side of [-0.56, 0.56]) {
+          const p0 = new THREE.Vector3(f0.cx + f0.rx * side, deckY - 0.11, z0 + f0.rz * side);
+          const p1 = new THREE.Vector3(f1.cx + f1.rx * side, deckY - 0.11, z1 + f1.rz * side);
+          composeBarMatrix(p0, p1, 0.11, 0.13, matTmp);
+          stringerInst.setMatrixAt(sIdx++, matTmp);
+        }
+      }
+      stringerInst.instanceMatrix.needsUpdate = true;
+      boardwalkGroup.add(stringerInst);
+
+      // Vertical support stilts descending cleanly into the rocky slope every ~2.2m
+      const stiltRows = Math.floor((zEnd - zStart) / 2.2) + 1;
+      const stiltGeo = new THREE.CylinderGeometry(0.065, 0.075, 1.0, 6);
+      const stiltInst = new THREE.InstancedMesh(stiltGeo, subMat, stiltRows * 2);
+      stiltInst.castShadow = true;
+      stiltInst.receiveShadow = true;
+      let stIdx = 0;
+      for (let i = 0; i < stiltRows; i++) {
+        const z = lerp(zStart + 0.3, zEnd - 0.3, i / (stiltRows - 1));
+        const fr = boardwalkFrame(z);
+        for (const side of [-0.58, 0.58]) {
+          const sx = fr.cx + fr.rx * side;
+          const sz = z + fr.rz * side;
+          const gY = getTerrainHeight(sx, sz) - 0.25;
+          const topY = deckY - 0.06;
+          const h = Math.max(0.35, topY - gY);
+          dummy.position.set(sx, gY + h * 0.5, sz);
+          dummy.rotation.set(0, rand() * Math.PI, 0);
+          dummy.scale.set(1, h, 1);
+          dummy.updateMatrix();
+          stiltInst.setMatrixAt(stIdx++, dummy.matrix);
+        }
+      }
+      stiltInst.instanceMatrix.needsUpdate = true;
+      boardwalkGroup.add(stiltInst);
+
+      // 6D. Dual-Side Rustic Dark Chocolate-Brown Wooden Railings (Posts + Top/Bottom Rails + Diagonal X-Bracing)
+      const railMat = new THREE.MeshStandardMaterial({
+        map: texDarkWood.map,
+        bumpMap: texDarkWood.bumpMap,
+        bumpScale: 0.024,
+        color: 0x7b5644, // contrasts richly with weathered grey deck planks
+        roughness: 0.86,
+        metalness: 0.02,
+      });
+
+      const postCountPerSide = numBays + 1;
+      const postPtsLeft = [];
+      const postPtsRight = [];
+
+      const postGeo = new THREE.BoxGeometry(0.09, railHeight + 0.14, 0.09);
+      const postInst = new THREE.InstancedMesh(postGeo, railMat, postCountPerSide * 2);
+      postInst.castShadow = true;
+      postInst.receiveShadow = true;
+
+      let pIdx = 0;
+      for (let i = 0; i < postCountPerSide; i++) {
+        const z = lerp(zStart, zEnd, i / numBays);
+        const fr = boardwalkFrame(z);
+
+        for (const side of [-1, 1]) {
+          const px = fr.cx + fr.rx * (side * railOffset);
+          const pz = z + fr.rz * (side * railOffset);
+          const pt = new THREE.Vector3(px, deckY, pz);
+          if (side < 0) postPtsLeft.push(pt); else postPtsRight.push(pt);
+
+          dummy.position.set(px, deckY + (railHeight - 0.14) * 0.5, pz);
+          dummy.rotation.set((rand() - 0.5) * 0.015, fr.yaw, (rand() - 0.5) * 0.015);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          postInst.setMatrixAt(pIdx++, dummy.matrix);
+        }
+      }
+      postInst.instanceMatrix.needsUpdate = true;
+      boardwalkGroup.add(postInst);
+
+      // Top handrails, lower rails, and crossing diagonal X-braces (4 bars per bay × 2 sides)
+      const railBarsTotal = numBays * 2 * 4;
+      const railBarInst = new THREE.InstancedMesh(unitBox, railMat, railBarsTotal);
+      railBarInst.castShadow = true;
+      railBarInst.receiveShadow = true;
+
+      let rbIdx = 0;
+      const pA = new THREE.Vector3();
+      const pB = new THREE.Vector3();
+      for (const pts of [postPtsLeft, postPtsRight]) {
+        for (let b = 0; b < numBays; b++) {
+          const a = pts[b];
+          const c = pts[b + 1];
+
+          // 1) Flat top handrail (9cm wide × 4cm thick)
+          pA.set(a.x, deckY + railHeight, a.z);
+          pB.set(c.x, deckY + railHeight, c.z);
+          composeBarMatrix(pA, pB, 0.092, 0.042, matTmp);
+          railBarInst.setMatrixAt(rbIdx++, matTmp);
+
+          // 2) Lower horizontal rail (14cm above deck)
+          pA.set(a.x, deckY + 0.14, a.z);
+          pB.set(c.x, deckY + 0.14, c.z);
+          composeBarMatrix(pA, pB, 0.055, 0.055, matTmp);
+          railBarInst.setMatrixAt(rbIdx++, matTmp);
+
+          // 3) Diagonal X-brace bar 1 (low-A to high-B)
+          pA.set(a.x, deckY + 0.15, a.z);
+          pB.set(c.x, deckY + railHeight - 0.04, c.z);
+          composeBarMatrix(pA, pB, 0.036, 0.058, matTmp);
+          railBarInst.setMatrixAt(rbIdx++, matTmp);
+
+          // 4) Diagonal X-brace bar 2 (high-A to low-B)
+          pA.set(a.x, deckY + railHeight - 0.04, a.z);
+          pB.set(c.x, deckY + 0.15, c.z);
+          composeBarMatrix(pA, pB, 0.036, 0.058, matTmp);
+          railBarInst.setMatrixAt(rbIdx++, matTmp);
+        }
+      }
+      railBarInst.instanceMatrix.needsUpdate = true;
+      boardwalkGroup.add(railBarInst);
+
+      // 6E. ~190 Scattered Fallen Golden-Yellow / Ochre Autumn Poplar Leaves on Planks
+      const leafShape = new THREE.CircleGeometry(0.055, 6);
+      leafShape.scale(1.35, 0.78, 1.0);
+      leafShape.rotateX(-Math.PI / 2);
+      const leafMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.85,
+        side: THREE.DoubleSide,
+      });
+      const leafCount = 190;
+      const leafInst = new THREE.InstancedMesh(leafShape, leafMat, leafCount);
+      leafInst.receiveShadow = true;
+      const leafPalette = [0xd6b852, 0xc7983e, 0xe3cf7b, 0xa87638, 0xb88f44];
+
+      for (let i = 0; i < leafCount; i++) {
+        const z = lerp(zStart + 0.3, zEnd - 0.3, rand());
+        const fr = boardwalkFrame(z);
+        // Slightly more leaves clustered near the plank edges under the poplar trunks
+        const edgeBias = (rand() < 0.65 ? (rand() < 0.5 ? -1 : 1) * lerp(0.35, 0.74, rand()) : (rand() - 0.5) * 1.4);
+        const lx = fr.cx + fr.rx * edgeBias;
+        const lz = z + fr.rz * edgeBias;
+        const sc = lerp(0.7, 1.45, rand());
+        dummy.position.set(lx, deckY + 0.005 + rand() * 0.003, lz);
+        dummy.rotation.set((rand() - 0.5) * 0.08, rand() * Math.PI * 2, (rand() - 0.5) * 0.08);
+        dummy.scale.set(sc, 1.0, sc * lerp(0.8, 1.25, rand()));
+        dummy.updateMatrix();
+        leafInst.setMatrixAt(i, dummy.matrix);
+        col.setHex(leafPalette[Math.floor(rand() * leafPalette.length)]);
+        leafInst.setColorAt(i, col);
+      }
+      leafInst.instanceMatrix.needsUpdate = true;
+      leafInst.instanceColor.needsUpdate = true;
+      boardwalkGroup.add(leafInst);
+
+      // 6F. Phase 4 Rustic Iron Boardwalk Railing Lanterns (glow warm amber at dusk & starry night)
+      const lanternMetalMat = new THREE.MeshStandardMaterial({ color: 0x2a2726, roughness: 0.65, metalness: 0.6 });
+      const lanternGlassMat = new THREE.MeshStandardMaterial({
+        color: 0xfff0d4,
+        emissive: new THREE.Color(0xffb454),
+        emissiveIntensity: 0.0,
+        roughness: 0.3,
+      });
+      lanternGlassMat.userData.maxEmissive = 2.4;
+      duskEmissiveMaterials.push(lanternGlassMat);
+
+      const lanternZs = [-13.5, -5.5, 2.0, 9.5, 16.5, 22.8];
+      const capGeos = [], glowGeos = [];
+      for (let i = 0; i < lanternZs.length; i++) {
+        const z = lanternZs[i];
+        const fr = boardwalkFrame(z);
+        const side = i % 2 === 0 ? -1 : 1;
+        const lx = fr.cx + fr.rx * (side * railOffset);
+        const lz = z + fr.rz * (side * railOffset);
+        const ly = deckY + railHeight;
+        const stem = new THREE.CylinderGeometry(0.018, 0.022, 0.24, 6);
+        stem.translate(lx, ly + 0.12, lz);
+        const cap = new THREE.ConeGeometry(0.11, 0.09, 6);
+        cap.translate(lx, ly + 0.34, lz);
+        const bulb = new THREE.CylinderGeometry(0.055, 0.045, 0.14, 6);
+        bulb.translate(lx, ly + 0.24, lz);
+        capGeos.push(stem, cap);
+        glowGeos.push(bulb);
+      }
+      boardwalkGroup.add(new THREE.Mesh(mergeGeometriesSimple(capGeos), lanternMetalMat));
+      boardwalkGroup.add(new THREE.Mesh(mergeGeometriesSimple(glowGeos), lanternGlassMat));
+    }
+    buildBoardwalk();
+
+    // =========================================================================
+    // 7. RETAINING WALL, RIVER BUND, TRAIL WALL & HIMACHALI COTTAGES BUILDER
+    // =========================================================================
+    const archGroup = new THREE.Group();
+    scene.add(archGroup);
+
+    // 7A. Stacked River-Stone Retaining Wall (3.5m high, ~11 deg batter) + 3D Protruding Cobbles + Low Bunds
+    function buildStoneWalls() {
+      const wallMat = new THREE.MeshStandardMaterial({
+        map: texStoneWall.map.clone(),
+        bumpMap: texStoneWall.bumpMap.clone(),
+        roughnessMap: texStoneWall.roughnessMap.clone(),
+        bumpScale: 0.08,
+        roughness: 0.92,
+        metalness: 0.02,
+      });
+      wallMat.map.repeat.set(11, 1.15);
+      wallMat.bumpMap.repeat.set(11, 1.15);
+      wallMat.roughnessMap.repeat.set(11, 1.15);
+      wallMat.map.needsUpdate = true;
+      wallMat.bumpMap.needsUpdate = true;
+      wallMat.roughnessMap.needsUpdate = true;
+
+      // Build battered retaining wall mesh along Z = -22m to +24m
+      const zMin = -22.0, zMax = 24.0, segs = 46;
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const z = lerp(zMin, zMax, t);
+        const bx = retainingWallBaseX(z);
+        const topX = bx + 0.70; // ~11 degree uphill batter over 3.55m height
+        const yBot = 0.55;
+        const yTop = 4.22;
+
+        // 0: bottom-front, 1: top-front, 2: top-back (cap)
+        positions.push(bx, yBot, z);
+        positions.push(topX, yTop, z);
+        positions.push(topX + 0.85, yTop, z);
+
+        const u = t;
+        uvs.push(u, 0.0);
+        uvs.push(u, 1.0);
+        uvs.push(u, 1.25);
+
+        if (i < segs) {
+          const row = i * 3;
+          const next = (i + 1) * 3;
+          // Front battered stone face (facing -X toward boardwalk)
+          indices.push(row + 0, row + 1, next + 1);
+          indices.push(row + 0, next + 1, next + 0);
+          // Top stone cap face (facing +Y)
+          indices.push(row + 1, row + 2, next + 2);
+          indices.push(row + 1, next + 2, next + 1);
+        }
+      }
+      const wallGeo = new THREE.BufferGeometry();
+      wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      wallGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      wallGeo.setIndex(indices);
+      wallGeo.computeVertexNormals();
+
+      const retainingWallMesh = new THREE.Mesh(wallGeo, wallMat);
+      retainingWallMesh.castShadow = true;
+      retainingWallMesh.receiveShadow = true;
+      archGroup.add(retainingWallMesh);
+
+      // Low 1.0m dry-stacked stone wall bounding the uphill side of the Leafy Trail (Z = 24m..44m at X = 5.5m)
+      const lowWallMat = wallMat.clone();
+      lowWallMat.map = texStoneWall.map.clone();
+      lowWallMat.map.repeat.set(5.5, 0.45);
+      lowWallMat.map.needsUpdate = true;
+
+      const trailWallGeo = new THREE.BoxGeometry(0.75, 1.15, 21.0);
+      const trailWallMesh = new THREE.Mesh(trailWallGeo, lowWallMat);
+      trailWallMesh.position.set(5.75, 1.78, 34.2);
+      trailWallMesh.castShadow = true;
+      trailWallMesh.receiveShadow = true;
+      archGroup.add(trailWallMesh);
+
+      // River-side low stone bund wall immediately outside the boardwalk river railing (X = cx - 1.2m..-2.3m)
+      const bundPos = [], bundUv = [], bundIdx = [];
+      const bSegs = 44;
+      for (let i = 0; i <= bSegs; i++) {
+        const t = i / bSegs;
+        const z = lerp(-20.0, 26.0, t);
+        const cx = boardwalkCenterX(z);
+        const xTop = cx - 1.28;
+        const xBot = cx - 2.08;
+        const yBot = getTerrainHeight(xBot, z) - 0.15;
+        const yTop = 1.14;
+
+        bundPos.push(xBot, yBot, z);
+        bundPos.push(xTop, yTop, z);
+        bundPos.push(xTop + 0.55, yTop, z);
+
+        bundUv.push(t, 0.0, t, 0.38, t, 0.55);
+        if (i < bSegs) {
+          const r = i * 3, n = (i + 1) * 3;
+          bundIdx.push(r, r + 1, n + 1, r, n + 1, n);
+          bundIdx.push(r + 1, r + 2, n + 2, r + 1, n + 2, n + 1);
+        }
+      }
+      const bundGeo = new THREE.BufferGeometry();
+      bundGeo.setAttribute('position', new THREE.Float32BufferAttribute(bundPos, 3));
+      bundGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bundUv, 2));
+      bundGeo.setIndex(bundIdx);
+      bundGeo.computeVertexNormals();
+
+      const bundMat = wallMat.clone();
+      bundMat.map = texStoneWall.map.clone();
+      bundMat.map.repeat.set(11, 0.45);
+      bundMat.map.needsUpdate = true;
+      const bundMesh = new THREE.Mesh(bundGeo, bundMat);
+      bundMesh.castShadow = true;
+      bundMesh.receiveShadow = true;
+      archGroup.add(bundMesh);
+
+      // Instanced 3D protruding rounded river boulders embedded into the retaining wall & bund courses
+      // Gives true physical 3D silhouette relief instead of a flat plane!
+      const rand = mulberry32(4419);
+      const stoneGeo = new THREE.DodecahedronGeometry(0.24, 1);
+      const sp = stoneGeo.attributes.position;
+      for (let i = 0; i < sp.count; i++) {
+        sp.setXYZ(i, sp.getX(i) * 0.46, sp.getY(i) * 0.80, sp.getZ(i) * 1.28);
+      }
+      stoneGeo.computeVertexNormals();
+
+      const stoneMat = new THREE.MeshStandardMaterial({
+        map: texMountain,
+        color: 0xffffff,
+        roughness: 0.92,
+        metalness: 0.01,
+      });
+      const totalProtruding = 280;
+      const stoneInst = new THREE.InstancedMesh(stoneGeo, stoneMat, totalProtruding);
+      stoneInst.castShadow = true;
+      stoneInst.receiveShadow = true;
+
+      const dummy = new THREE.Object3D();
+      const col = new THREE.Color();
+      const stonePalette = [0x756f66, 0x676b70, 0x827564, 0x57544f, 0x898174, 0x6e6357];
+      let idx = 0;
+
+      // 210 protruding cobbles on main 3.5m retaining wall (larger near bottom courses)
+      for (let i = 0; i < 210; i++) {
+        const z = lerp(-21.4, 23.4, rand());
+        const hFrac = Math.pow(rand(), 1.25); // denser & larger toward base
+        const y = lerp(0.78, 3.95, hFrac);
+        const bx = retainingWallBaseX(z);
+        const wallX = lerp(bx, bx + 0.70, (y - 0.55) / (4.22 - 0.55));
+        const sc = lerp(1.38, 0.65, hFrac) * lerp(0.8, 1.22, rand());
+
+        dummy.position.set(wallX + 0.03, y, z);
+        dummy.rotation.set((rand() - 0.5) * 0.4, (rand() - 0.5) * 0.35, (rand() - 0.5) * 0.35);
+        dummy.scale.set(sc * 0.9, sc * 0.85, sc * lerp(0.95, 1.45, rand()));
+        dummy.updateMatrix();
+        stoneInst.setMatrixAt(idx, dummy.matrix);
+        col.setHex(stonePalette[Math.floor(rand() * stonePalette.length)]);
+        stoneInst.setColorAt(idx, col);
+        idx++;
+      }
+
+      // 70 protruding cobbles along the river bund & low leafy trail wall
+      for (let i = 0; i < 70; i++) {
+        if (i < 42) {
+          const z = lerp(-18.5, 24.5, rand());
+          const cx = boardwalkCenterX(z);
+          const hf = rand();
+          const wx = lerp(cx - 2.02, cx - 1.32, hf);
+          const wy = lerp(0.55, 1.06, hf);
+          const sc = lerp(0.75, 1.15, rand());
+          dummy.position.set(wx - 0.04, wy, z);
+          dummy.scale.set(sc * 0.85, sc * 0.75, sc * 1.15);
+        } else {
+          const z = lerp(24.5, 43.5, rand());
+          const wy = lerp(1.32, 2.25, rand());
+          const sc = lerp(0.7, 1.1, rand());
+          dummy.position.set(5.38, wy, z);
+          dummy.scale.set(sc * 0.8, sc * 0.75, sc * 1.2);
+        }
+        dummy.rotation.set((rand() - 0.5) * 0.4, (rand() - 0.5) * 0.4, (rand() - 0.5) * 0.4);
+        dummy.updateMatrix();
+        stoneInst.setMatrixAt(idx, dummy.matrix);
+        col.setHex(stonePalette[Math.floor(rand() * stonePalette.length)]);
+        stoneInst.setColorAt(idx, col);
+        idx++;
+      }
+      stoneInst.instanceMatrix.needsUpdate = true;
+      stoneInst.instanceColor.needsUpdate = true;
+      archGroup.add(stoneInst);
+    }
+    buildStoneWalls();
+
+    // 7B. Helper to create a pitched gabled roof geometry with wide overhanging eaves
+    function createGabledRoofGeometry(spanX, spanZ, ridgeHeight, eaveOverhang = 0.75) {
+      const hx = spanX * 0.5 + eaveOverhang;
+      const hz = spanZ * 0.5 + eaveOverhang;
+      const thick = 0.09;
+      // Two pitched slopes meeting at X=0 ridge along Z axis
+      const slopeLen = Math.hypot(hx, ridgeHeight);
+      const tilt = Math.atan2(ridgeHeight, hx);
+
+      const leftSlope = new THREE.BoxGeometry(slopeLen, thick, hz * 2);
+      leftSlope.rotateZ(tilt);
+      leftSlope.translate(-hx * 0.5, ridgeHeight * 0.5, 0);
+
+      const rightSlope = new THREE.BoxGeometry(slopeLen, thick, hz * 2);
+      rightSlope.rotateZ(-tilt);
+      rightSlope.translate(hx * 0.5, ridgeHeight * 0.5, 0);
+
+      // Ridge cap beam
+      const ridgeCap = new THREE.BoxGeometry(0.28, 0.14, hz * 2 + 0.06);
+      ridgeCap.translate(0, ridgeHeight + 0.05, 0);
+
+      return mergeGeometriesSimple([leftSlope, rightSlope, ridgeCap]);
+    }
+
+    // Triangular gable wall filler
+    function createGableEndTriangle(spanX, ridgeHeight, thickness = 0.24) {
+      const shape = new THREE.Shape();
+      shape.moveTo(-spanX * 0.5, 0);
+      shape.lineTo(spanX * 0.5, 0);
+      shape.lineTo(0, ridgeHeight);
+      shape.closePath();
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+      geo.translate(0, 0, -thickness * 0.5);
+      return geo;
+    }
+
+    // 7C. Hero Perched Himachali Cottage / Lodge (Z = -4m..+9m, X = +4.4m..+11.5m, Base Y = 4.2m)
+    function buildHeroCottage() {
+      const cottage = new THREE.Group();
+      const baseY = 4.2;
+      const cx = 7.95; // spans X = 4.4..11.5 (width 7.1m)
+      const cz = 2.5;  // spans Z = -4.0..+9.0 (length 13.0m)
+      cottage.position.set(cx, baseY, cz);
+
+      const matStucco = new THREE.MeshStandardMaterial({ map: texStucco, color: 0xf0e7d6, roughness: 0.9 });
+      const matPlinth = new THREE.MeshStandardMaterial({ map: texStoneWall.map, bumpMap: texStoneWall.bumpMap, bumpScale: 0.04, color: 0xb9b0a2, roughness: 0.92 });
+      const matTimber = new THREE.MeshStandardMaterial({ map: texDarkWood.map, color: 0x5c3e2e, roughness: 0.85 });
+      const matGlass  = new THREE.MeshStandardMaterial({
+        color: 0x263544,
+        emissive: new THREE.Color(0xff9c42),
+        emissiveIntensity: 0.0,
+        roughness: 0.18,
+        metalness: 0.55,
+      });
+      matGlass.userData.maxEmissive = 1.6;
+      duskEmissiveMaterials.push(matGlass);
+      const matRoof   = new THREE.MeshStandardMaterial({ map: texRoofDark.map, bumpMap: texRoofDark.bumpMap, bumpScale: 0.04, roughness: 0.62, metalness: 0.28 });
+
+      // 1) Ground / plinth level (X recessed slightly back from balcony front)
+      const groundFloor = new THREE.Mesh(new THREE.BoxGeometry(6.6, 2.5, 12.2), matPlinth);
+      groundFloor.position.set(0.25, 1.25, 0);
+      groundFloor.castShadow = true;
+      groundFloor.receiveShadow = true;
+      cottage.add(groundFloor);
+
+      // 2) Cream/warm-beige stucco upper story (recessed 1.55m on the river/-X side for the veranda)
+      const upperMain = new THREE.Mesh(new THREE.BoxGeometry(5.5, 3.15, 12.2), matStucco);
+      upperMain.position.set(0.8, 2.5 + 1.575, 0);
+      upperMain.castShadow = true;
+      upperMain.receiveShadow = true;
+      cottage.add(upperMain);
+
+      // Upper gable infill triangles on North & South ends
+      const gTriGeo = createGableEndTriangle(7.1, 2.75, 0.3);
+      for (const zSign of [-1, 1]) {
+        const gEnd = new THREE.Mesh(gTriGeo, matStucco);
+        gEnd.position.set(0, 5.65, zSign * 6.0);
+        gEnd.castShadow = true;
+        cottage.add(gEnd);
+      }
+
+      // 3) Timber corner posts, horizontal lintel beams, veranda floor, columns & X-braced balcony railing
+      const timberGeos = [];
+      const addBox = (w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => {
+        const g = new THREE.BoxGeometry(w, h, d);
+        if (rx) g.rotateX(rx);
+        if (ry) g.rotateY(ry);
+        if (rz) g.rotateZ(rz);
+        g.translate(x, y, z);
+        timberGeos.push(g);
+      };
+
+      // Veranda floor deck projecting out to X = -3.55 (world X = +4.4m)
+      addBox(1.85, 0.18, 12.4, -2.65, 2.52, 0);
+      // Horizontal timber fascia / lintel beams wrapping upper story
+      addBox(7.25, 0.22, 12.35, 0, 2.56, 0);
+      addBox(7.25, 0.22, 12.35, 0, 5.62, 0);
+      // Corner timber posts on stucco body
+      for (const px of [-1.96, 3.55]) {
+        for (const pz of [-6.12, 6.12]) {
+          addBox(0.22, 3.2, 0.22, px, 4.1, pz);
+        }
+      }
+
+      // 5 front veranda timber columns supporting the overhanging roof eaves
+      const colZs = [-6.0, -3.0, 0.0, 3.0, 6.0];
+      for (const czPost of colZs) {
+        addBox(0.18, 3.12, 0.18, -3.45, 4.12, czPost);
+        // Decorative angled knee braces at column tops
+        addBox(0.12, 0.65, 0.12, -3.45, 5.36, czPost + (czPost < 5.5 ? 0.28 : -0.28), (czPost < 5.5 ? -0.78 : 0.78), 0, 0);
+      }
+
+      // Balcony railing along front (X = -3.45) and sides (Z = +/- 6.0): top/bottom rails + balusters + X-braced center panels
+      addBox(0.12, 0.07, 12.1, -3.45, 3.56, 0); // top handrail
+      addBox(0.08, 0.06, 12.1, -3.45, 2.74, 0); // bottom rail
+      for (let b = 0; b < colZs.length - 1; b++) {
+        const z0 = colZs[b], z1 = colZs[b + 1], zm = (z0 + z1) * 0.5;
+        // Center X-brace panel in each balcony bay
+        const diagLen = Math.hypot(1.35, 0.80);
+        const ang = Math.atan2(0.80, 1.35);
+        addBox(0.05, 0.07, diagLen, -3.45, 3.15, zm, ang, 0, 0);
+        addBox(0.05, 0.07, diagLen, -3.45, 3.15, zm, -ang, 0, 0);
+        // Vertical balusters flanking the X-brace
+        for (const off of [-1.18, -0.88, 0.88, 1.18]) {
+          addBox(0.05, 0.82, 0.05, -3.45, 3.15, zm + off);
+        }
+      }
+      // Side balcony rails
+      for (const zSide of [-6.0, 6.0]) {
+        addBox(1.55, 0.07, 0.10, -2.7, 3.56, zSide);
+        addBox(1.55, 0.06, 0.08, -2.7, 2.74, zSide);
+        for (const ox of [-3.15, -2.8, -2.45, -2.1]) addBox(0.05, 0.82, 0.05, ox, 3.15, zSide);
+      }
+
+      // Visible timber roof rafters underneath the overhanging eaves
+      for (let rz = -6.4; rz <= 6.41; rz += 0.92) {
+        addBox(8.6, 0.12, 0.10, 0, 5.56, rz);
+      }
+
+      // Dark-framed multi-pane windows along the veranda wall & lower plinth
+      const glassGeos = [];
+      const addWindow = (wx, wy, wz, winW, winH) => {
+        const g = new THREE.BoxGeometry(0.08, winH, winW);
+        g.translate(wx, wy, wz);
+        glassGeos.push(g);
+        // Outer timber frame + center mullions
+        addBox(0.14, 0.10, winW + 0.16, wx - 0.02, wy + winH * 0.5, wz);
+        addBox(0.14, 0.10, winW + 0.16, wx - 0.02, wy - winH * 0.5, wz);
+        addBox(0.14, winH + 0.1, 0.10, wx - 0.02, wy, wz - winW * 0.5);
+        addBox(0.14, winH + 0.1, 0.10, wx - 0.02, wy, wz + winW * 0.5);
+        addBox(0.12, winH, 0.06, wx - 0.03, wy, wz);
+        addBox(0.12, 0.06, winW, wx - 0.03, wy, wz);
+      };
+      for (const wz of [-4.4, -1.5, 1.5, 4.4]) {
+        addWindow(-1.97, 4.25, wz, 1.45, 1.55);
+      }
+      for (const wz of [-3.8, 0.0, 3.8]) {
+        addWindow(-3.06, 1.35, wz, 1.25, 1.15);
+      }
+
+      const timberMesh = new THREE.Mesh(mergeGeometriesSimple(timberGeos), matTimber);
+      timberMesh.castShadow = true;
+      timberMesh.receiveShadow = true;
+      cottage.add(timberMesh);
+
+      const glassMesh = new THREE.Mesh(mergeGeometriesSimple(glassGeos), matGlass);
+      cottage.add(glassMesh);
+
+      // 4) Steeply pitched dark charcoal-brown corrugated metal roof + front upper dormer gable peak
+      const mainRoofGeo = createGabledRoofGeometry(7.2, 12.4, 2.75, 0.88);
+      const mainRoof = new THREE.Mesh(mainRoofGeo, matRoof);
+      mainRoof.position.set(0, 5.62, 0);
+      mainRoof.castShadow = true;
+      mainRoof.receiveShadow = true;
+      cottage.add(mainRoof);
+
+      // Front cross-gable peak facing the river (-X)
+      const dormerRoofGeo = createGabledRoofGeometry(4.4, 3.6, 1.65, 0.45);
+      dormerRoofGeo.rotateY(Math.PI * 0.5);
+      const dormerRoof = new THREE.Mesh(dormerRoofGeo, matRoof);
+      dormerRoof.position.set(-2.3, 6.25, 0);
+      dormerRoof.castShadow = true;
+      cottage.add(dormerRoof);
+
+      const dormerTri = createGableEndTriangle(4.3, 1.62, 0.25);
+      dormerTri.rotateY(Math.PI * 0.5);
+      const dormerWall = new THREE.Mesh(dormerTri, matStucco);
+      dormerWall.position.set(-3.45, 6.22, 0);
+      cottage.add(dormerWall);
+
+      archGroup.add(cottage);
+    }
+    buildHeroCottage();
+
+    // 7D. Signature Pastel Rose-Pink Roofed Neighboring Cottages / Pavilions (North & South of Hero Cottage)
+    function buildPinkRoofNeighbors() {
+      const matWall = new THREE.MeshStandardMaterial({ map: texStucco, color: 0xeee6dc, roughness: 0.92 });
+      const matPinkRoof = new THREE.MeshStandardMaterial({
+        map: texRoofPink.map,
+        bumpMap: texRoofPink.bumpMap,
+        bumpScale: 0.04,
+        roughness: 0.58,
+        metalness: 0.22,
+      });
+      const matPinkFascia = new THREE.MeshStandardMaterial({ color: 0xe39cb0, roughness: 0.72 });
+      const matTrim = new THREE.MeshStandardMaterial({ color: 0x5c3e32, roughness: 0.85 });
+
+      const addPinkStructure = (x, y, z, w, h, d, ridgeH, rotY = 0) => {
+        const grp = new THREE.Group();
+        grp.position.set(x, y, z);
+        grp.rotation.y = rotY;
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), matWall);
+        body.position.y = h * 0.5;
+        body.castShadow = true;
+        body.receiveShadow = true;
+        grp.add(body);
+
+        // Pink-painted eaves / fascia band directly under roof
+        const fascia = new THREE.Mesh(new THREE.BoxGeometry(w + 0.9, 0.22, d + 0.9), matPinkFascia);
+        fascia.position.y = h - 0.05;
+        grp.add(fascia);
+
+        // Gable ends
+        const gTri = createGableEndTriangle(w, ridgeH, 0.22);
+        for (const s of [-1, 1]) {
+          const gm = new THREE.Mesh(gTri, matWall);
+          gm.position.set(0, h, s * (d * 0.49));
+          grp.add(gm);
+        }
+
+        // Distinctive pastel rose-pink corrugated metal pitched roof
+        const roofGeo = createGabledRoofGeometry(w, d, ridgeH, 0.62);
+        const roof = new THREE.Mesh(roofGeo, matPinkRoof);
+        roof.position.y = h;
+        roof.castShadow = true;
+        roof.receiveShadow = true;
+        grp.add(roof);
+
+        // Simple timber window trim facing boardwalk
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.05, 1.3), matTrim);
+        win.position.set(-w * 0.5 - 0.02, h * 0.55, 0);
+        grp.add(win);
+
+        archGroup.add(grp);
+      };
+
+      // North twin pink-roofed pavilions peeking over the retaining wall (Z = +10.2m..+19.8m, X = +4.8m..+10.5m)
+      addPinkStructure(7.1, 4.2, 12.6, 4.4, 3.0, 4.6, 1.95, 0.04);
+      addPinkStructure(7.8, 4.2, 17.6, 4.8, 2.75, 4.4, 1.85, -0.05);
+
+      // South pink-roofed neighboring cottage (Z = -13m..-6m, X = +4.8m..+10.2m)
+      addPinkStructure(7.4, 4.2, -9.5, 5.1, 3.4, 6.4, 2.15, 0.02);
+    }
+    buildPinkRoofNeighbors();
+
+    // =========================================================================
+    // 8. BOARDWALK-HUGGING POPLAR TRUNK PLACEHOLDERS (22 HERO TREES, 1 DRAW CALL)
+    // =========================================================================
+    function buildPoplarTrunks() {
+      const rand = mulberry32(7719);
+
+      // Hand-tuned placement matching the reference video:
+      // Trees hug BOTH sides of the boardwalk (some within 18-28cm of the railings!)
+      // and continue into a tall riverside grove along the leafy trail (Z = +24..+41m).
+      const treeSpecs = [
+        // South entry & boardwalk start
+        { z: -22.5, side: -1, gap: 1.4, r: 0.25, h: 21.0, lx: -0.02, lz: 0.01 },
+        { z: -17.2, side: +1, gap: 0.32, r: 0.28, h: 22.5, lx: 0.01, lz: -0.01 },
+        { z: -14.0, side: -1, gap: 0.28, r: 0.30, h: 23.0, lx: -0.025, lz: 0.015 },
+        // Boardwalk mid-south (close-hugging giants)
+        { z: -9.8,  side: +1, gap: 0.26, r: 0.33, h: 24.5, lx: 0.015, lz: 0.01 },
+        { z: -6.4,  side: -1, gap: 0.22, r: 0.29, h: 22.8, lx: -0.03, lz: -0.01 },
+        { z: -2.2,  side: +1, gap: 0.24, r: 0.34, h: 25.0, lx: 0.018, lz: 0.02 },
+        { z:  0.6,  side: -1, gap: 0.25, r: 0.27, h: 21.5, lx: -0.02, lz: -0.015 },
+        // Hero central vista framing (0:33 & 0:38 boardwalk squeeze!)
+        { z:  4.2,  side: +1, gap: 0.22, r: 0.32, h: 24.2, lx: 0.022, lz: 0.01 },
+        { z:  7.8,  side: -1, gap: 0.20, r: 0.34, h: 24.8, lx: -0.028, lz: 0.012 },
+        { z: 11.4,  side: +1, gap: 0.26, r: 0.26, h: 21.8, lx: 0.015, lz: -0.015 },
+        { z: 14.5,  side: -1, gap: 0.24, r: 0.31, h: 23.6, lx: -0.024, lz: 0.01 },
+        { z: 18.2,  side: +1, gap: 0.25, r: 0.29, h: 22.4, lx: 0.02, lz: 0.015 },
+        { z: 21.6,  side: -1, gap: 0.28, r: 0.30, h: 23.2, lx: -0.032, lz: -0.01 },
+        // Leafy riverbank trail grove (Z = +25..+41m, recreating 0:15-0:26 tree tunnel!)
+        { z: 25.5,  side: +1, gap: 1.5,  r: 0.24, h: 20.5, lx: -0.01, lz: 0.02 },
+        { z: 27.0,  side: -1, gap: 1.2,  r: 0.28, h: 22.0, lx: -0.035, lz: 0.01 },
+        { z: 29.8,  side: +1, gap: 2.3,  r: 0.31, h: 23.8, lx: 0.01, lz: -0.015 },
+        { z: 31.4,  side: -1, gap: 0.9,  r: 0.23, h: 19.6, lx: -0.04, lz: 0.02 },
+        { z: 33.8,  side: +1, gap: 1.8,  r: 0.27, h: 21.4, lx: -0.015, lz: 0.01 },
+        { z: 35.2,  side: -1, gap: 1.6,  r: 0.32, h: 23.5, lx: -0.03, lz: -0.015 },
+        { z: 37.8,  side: +1, gap: 2.6,  r: 0.25, h: 20.2, lx: 0.02, lz: 0.01 },
+        { z: 39.2,  side: -1, gap: 1.1,  r: 0.22, h: 18.8, lx: -0.035, lz: 0.02 },
+        { z: 41.5,  side: +1, gap: 1.4,  r: 0.29, h: 22.2, lx: -0.01, lz: -0.02 },
+      ];
+
+      const allGeos = [];
+      const canopyAnchors = [];
+      const matTmp = new THREE.Matrix4();
+
+      // Build a tapered, gently curving cylinder with root flare for each hero trunk
+      const buildBentTrunk = (bx, by, bz, rBot, rTop, height, leanX, leanZ, radialSegs = 9, heightSegs = 10) => {
+        const geo = new THREE.CylinderGeometry(rTop, rBot, height, radialSegs, heightSegs, false);
+        geo.translate(0, height * 0.5, 0);
+        const pos = geo.attributes.position;
+        const bendPhase = rand() * Math.PI * 2;
+        for (let i = 0; i < pos.count; i++) {
+          let vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+          const t = clamp(vy / height, 0, 1);
+          // Natural root flare near ground
+          const flare = 1.0 + 0.38 * Math.pow(Math.max(0, 1.0 - t * 6.5), 2.0);
+          vx *= flare;
+          vz *= flare;
+          // Subtle organic trunk bow + directional river lean
+          const bowX = leanX * vy + Math.sin(t * Math.PI + bendPhase) * 0.16;
+          const bowZ = leanZ * vy + Math.cos(t * Math.PI + bendPhase) * 0.12;
+          pos.setXYZ(i, vx + bx + bowX, vy + by, vz + bz + bowZ);
+        }
+        geo.computeVertexNormals();
+        return geo;
+      };
+
+      for (const tr of treeSpecs) {
+        const fr = boardwalkFrame(tr.z);
+        // Position cleanly outside the boardwalk rail edge (halfW + 0.08 rail + gap + trunk radius)
+        const latOffset = tr.side * (BOARDWALK.halfW + 0.10 + tr.gap + tr.r);
+        const tx = fr.cx + fr.rx * latOffset;
+        const tz = tr.z + fr.rz * latOffset;
+        const ty = getTerrainHeight(tx, tz) - 0.35;
+
+        allGeos.push(buildBentTrunk(tx, ty, tz, tr.r, tr.r * 0.24, tr.h, tr.lx, tr.lz));
+
+        // Recursive 3-tier autumn poplar branching (primary boughs -> forks -> lacy bare twigs)
+        const addBranch = (p0, p1, rBase, rTip, radialSegs = 4) => {
+          const geo = new THREE.CylinderGeometry(rTip, rBase, 1.0, radialSegs, 1);
+          geo.rotateX(Math.PI * 0.5); // align length along +Z for composeBarMatrix
+          composeBarMatrix(p0, p1, 1.0, 1.0, matTmp);
+          geo.applyMatrix4(matTmp);
+          allGeos.push(geo);
+        };
+
+        const limbCount = 7 + Math.floor(rand() * 3);
+        for (let k = 0; k < limbCount; k++) {
+          const frac = lerp(0.36, 0.92, k / (limbCount - 1)) + (rand() - 0.5) * 0.035;
+          const ly = ty + tr.h * frac;
+          const lStartX = tx + tr.lx * (tr.h * frac);
+          const lStartZ = tz + tr.lz * (tr.h * frac);
+          const az = (k * 2.39996) + rand() * 0.6; // golden angle spread
+          const limbLen = lerp(4.1, 1.85, clamp((frac - 0.35) / 0.6, 0, 1)) * lerp(0.85, 1.2, rand());
+          const pitchUp = lerp(0.38, 0.96, rand());
+
+          const p0 = new THREE.Vector3(lStartX, ly, lStartZ);
+          const p1 = new THREE.Vector3(
+            lStartX + Math.cos(az) * limbLen * Math.cos(pitchUp),
+            ly + limbLen * Math.sin(pitchUp),
+            lStartZ + Math.sin(az) * limbLen * Math.cos(pitchUp)
+          );
+          const rLimb = tr.r * lerp(0.33, 0.14, clamp((frac - 0.35) / 0.6, 0, 1));
+          addBranch(p0, p1, rLimb, rLimb * 0.42, 5);
+
+          // Secondary forks splitting off mid-to-outer primary limb
+          const forkCount = 2 + (rand() > 0.45 ? 1 : 0);
+          for (let f = 0; f < forkCount; f++) {
+            const ft = lerp(0.45, 0.95, f / Math.max(1, forkCount - 1));
+            const fp0 = new THREE.Vector3().lerpVectors(p0, p1, ft);
+            const fAz = az + (f % 2 === 0 ? 1 : -1) * lerp(0.38, 0.85, rand());
+            const fPitch = clamp(pitchUp + (rand() - 0.42) * 0.48, 0.12, 1.22);
+            const fLen = limbLen * lerp(0.44, 0.66, rand());
+            const fp1 = new THREE.Vector3(
+              fp0.x + Math.cos(fAz) * fLen * Math.cos(fPitch),
+              fp0.y + fLen * Math.sin(fPitch),
+              fp0.z + Math.sin(fAz) * fLen * Math.cos(fPitch)
+            );
+            addBranch(fp0, fp1, rLimb * 0.42, rLimb * 0.16, 4);
+
+            // Fine bare tertiary twigs fanning outward against the volumetric sky
+            const twigCount = 2;
+            for (let tw = 0; tw < twigCount; tw++) {
+              const tp0 = new THREE.Vector3().lerpVectors(fp0, fp1, lerp(0.52, 0.96, tw));
+              const tAz = fAz + (tw === 0 ? 0.55 : -0.55) + (rand() - 0.5) * 0.35;
+              const tPitch = clamp(fPitch + (rand() - 0.35) * 0.55, 0.05, 1.32);
+              const tLen = lerp(0.85, 1.55, rand());
+              const tp1 = new THREE.Vector3(
+                tp0.x + Math.cos(tAz) * tLen * Math.cos(tPitch),
+                tp0.y + tLen * Math.sin(tPitch),
+                tp0.z + Math.sin(tAz) * tLen * Math.cos(tPitch)
+              );
+              addBranch(tp0, tp1, Math.max(0.018, rLimb * 0.16), 0.009, 3);
+
+              // Keep uppermost late-autumn crown ~35% bare so volumetric clouds shine through
+              if (frac < 0.84 && rand() < 0.62) {
+                canopyAnchors.push({
+                  pos: tp1,
+                  az: tAz,
+                  scale: lerp(1.15, 2.05, rand()) * lerp(1.12, 0.78, frac),
+                });
+              }
+            }
+          }
+        }
+      }
+
+      const mergedTrees = mergeGeometriesSimple(allGeos);
+      const barkMat = new THREE.MeshStandardMaterial({
+        map: texBark.map,
+        bumpMap: texBark.bumpMap,
+        bumpScale: 0.045,
+        roughness: 0.94,
+        metalness: 0.0,
+      });
+      const treeMesh = new THREE.Mesh(mergedTrees, barkMat);
+      treeMesh.castShadow = true;
+      treeMesh.receiveShadow = true;
+      scene.add(treeMesh);
+      return canopyAnchors;
+    }
+    const canopyAnchors = buildPoplarTrunks();
+
+    // 8B. Backlit Golden Autumn Poplar Canopy Sprigs (InstancedMesh, 1 draw call)
+    function buildAutumnCanopySprigs(anchors) {
+      const rand = mulberry32(41821);
+      // 3-card curved sprig cluster geometry anchored at origin so wind sway keeps stems locked
+      const makeCurvedCard = (rotY, tiltX, yOff = 0) => {
+        const g = new THREE.PlaneGeometry(1.45, 1.55, 2, 2);
+        g.translate(0, 0.62 + yOff, 0);
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const x = p.getX(i), y = p.getY(i);
+          p.setZ(i, p.getZ(i) - (x * x * 0.22 + (y - 0.6) * (y - 0.6) * 0.12));
+        }
+        g.rotateX(tiltX);
+        g.rotateY(rotY);
+        g.computeVertexNormals();
+        return g;
+      };
+      const sprigGeo = mergeGeometriesSimple([
+        makeCurvedCard(0.0, 0.22, 0.0),
+        makeCurvedCard(Math.PI * 0.36, -0.18, 0.04),
+        makeCurvedCard(-Math.PI * 0.34, 0.28, -0.04),
+      ]);
+
+      const sprigMat = new THREE.MeshStandardMaterial({
+        map: texAutumnSprig,
+        alphaTest: 0.34,
+        side: THREE.DoubleSide,
+        roughness: 0.74,
+        metalness: 0.0,
+      });
+      sprigMat.userData.roamerFoliage = {
+        windAmp: 0.085,
+        anchorMode: 0.0,
+        sssStrength: 0.74,
+        sssColor: new THREE.Color(0xffd25e),
+      };
+
+      const inst = new THREE.InstancedMesh(sprigGeo, sprigMat, anchors.length);
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+
+      const dummy = new THREE.Object3D();
+      const col = new THREE.Color();
+      const autumnTints = [0xffe082, 0xf2c45a, 0xdba046, 0xc7833a, 0xe8cc76, 0xb8a04c];
+
+      for (let i = 0; i < anchors.length; i++) {
+        const a = anchors[i];
+        dummy.position.copy(a.pos);
+        dummy.rotation.set(
+          (rand() - 0.5) * 0.55,
+          a.az + (rand() - 0.5) * 0.9,
+          (rand() - 0.5) * 0.55
+        );
+        const s = a.scale;
+        dummy.scale.set(s * lerp(0.88, 1.18, rand()), s * lerp(0.85, 1.15, rand()), s);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+
+        col.setHex(autumnTints[Math.floor(rand() * autumnTints.length)]);
+        col.multiplyScalar(lerp(0.86, 1.12, rand()));
+        inst.setColorAt(i, col);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.instanceColor.needsUpdate = true;
+      scene.add(inst);
+    }
+    buildAutumnCanopySprigs(canopyAnchors);
+
+    // 8C. Himalayan Scrub, Wild Grasses & Autumn Ferns (InstancedMesh, 1 draw call)
+    function buildHimalayanScrubAndFerns() {
+      const rand = mulberry32(52091);
+      const makeTuftBlade = (rotY) => {
+        const g = new THREE.PlaneGeometry(0.90, 0.76, 1, 2);
+        g.translate(0, 0.38, 0);
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const y = p.getY(i);
+          p.setZ(i, p.getZ(i) + y * y * 0.14);
+        }
+        g.rotateY(rotY);
+        g.computeVertexNormals();
+        return g;
+      };
+      const tuftGeo = mergeGeometriesSimple([
+        makeTuftBlade(0),
+        makeTuftBlade(Math.PI / 3),
+        makeTuftBlade((Math.PI * 2) / 3),
+      ]);
+
+      const tuftMat = new THREE.MeshStandardMaterial({
+        map: texScrubGrass,
+        alphaTest: 0.32,
+        side: THREE.DoubleSide,
+        roughness: 0.88,
+        metalness: 0.0,
+      });
+      tuftMat.userData.roamerFoliage = {
+        windAmp: 0.105,
+        anchorMode: 1.0, // uv.y^2 pins roots cleanly into soil/cobbles
+        sssStrength: 0.42,
+        sssColor: new THREE.Color(0xdcb45c),
+      };
+
+      const count = 380;
+      const inst = new THREE.InstancedMesh(tuftGeo, tuftMat, count);
+      inst.receiveShadow = true;
+
+      const dummy = new THREE.Object3D();
+      const col = new THREE.Color();
+      const scrubPal = [0xc9b468, 0x9b9652, 0xb88f4c, 0x7e8246, 0xa88248];
+      let idx = 0;
+
+      const placeTuft = (x, y, z, sMin, sMax) => {
+        if (idx >= count) return;
+        const sc = lerp(sMin, sMax, rand());
+        dummy.position.set(x, y - 0.03, z);
+        dummy.rotation.set((rand() - 0.5) * 0.16, rand() * Math.PI * 2, (rand() - 0.5) * 0.16);
+        dummy.scale.set(sc * lerp(0.85, 1.25, rand()), sc * lerp(0.75, 1.35, rand()), sc);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+        col.setHex(scrubPal[Math.floor(rand() * scrubPal.length)]);
+        col.multiplyScalar(lerp(0.82, 1.12, rand()));
+        inst.setColorAt(idx, col);
+        idx++;
+      };
+
+      // 1) Retaining wall base & rocky boardwalk drainage ditch (115 tufts)
+      for (let i = 0; i < 115; i++) {
+        const z = lerp(-21.0, 23.8, rand());
+        const x = retainingWallBaseX(z) - lerp(0.08, 1.45, Math.pow(rand(), 1.5));
+        placeTuft(x, getTerrainHeight(x, z), z, 0.65, 1.35);
+      }
+      // 2) Top lip of 3.5m retaining wall under cottages (65 tufts)
+      for (let i = 0; i < 65; i++) {
+        const z = lerp(-20.5, 22.8, rand());
+        const x = retainingWallBaseX(z) + lerp(0.68, 1.15, rand());
+        placeTuft(x, 4.21, z, 0.55, 1.15);
+      }
+      // 3) River stone bund & sloping cobble bank (105 tufts)
+      for (let i = 0; i < 105; i++) {
+        const z = lerp(-22.0, 38.0, rand());
+        const cx = boardwalkCenterX(z);
+        const x = cx - lerp(1.18, 4.6, Math.pow(rand(), 1.35));
+        placeTuft(x, getTerrainHeight(x, z), z, 0.55, 1.25);
+      }
+      // 4) Leafy Riverbank Trail edges & low dry-stone wall (95 tufts)
+      for (let i = 0; i < 95; i++) {
+        const z = lerp(23.5, 43.2, rand());
+        const cx = boardwalkCenterX(z);
+        const x = rand() < 0.62 ? lerp(4.25, 5.28, rand()) : cx - lerp(1.25, 2.75, rand());
+        placeTuft(x, getTerrainHeight(x, z), z, 0.60, 1.30);
+      }
+
+      inst.instanceMatrix.needsUpdate = true;
+      inst.instanceColor.needsUpdate = true;
+      scene.add(inst);
+    }
+    buildHimalayanScrubAndFerns();
+
+    // 8D. Sculpted 3D Ground Leaf-Litter Carpet & Wind-Drifting Falling Leaves
+    function createCuppedLeafGeometry() {
+      const geo = new THREE.PlaneGeometry(0.11, 0.14, 2, 2);
+      geo.rotateX(-Math.PI / 2);
+      const p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), z = p.getZ(i);
+        // Taper to pointed poplar leaf outline + natural dried curl
+        const zNorm = (z + 0.07) / 0.14;
+        const taper = Math.sin(clamp(zNorm, 0, 1) * Math.PI);
+        const cx = x * (0.28 + 0.85 * taper);
+        const curlY = Math.abs(cx) * 0.28 + (z * z) * 2.2;
+        p.setXYZ(i, cx, curlY, z);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+    const cuppedLeafGeo = createCuppedLeafGeometry();
+
+    function buildTrailLeafLitterCarpet() {
+      const rand = mulberry32(84119);
+      const leafMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.82,
+        metalness: 0.0,
+        side: THREE.DoubleSide,
+      });
+      const count = 1350;
+      const inst = new THREE.InstancedMesh(cuppedLeafGeo, leafMat, count);
+      inst.receiveShadow = true;
+
+      const dummy = new THREE.Object3D();
+      const col = new THREE.Color();
+      const upV = new THREE.Vector3(0, 1, 0);
+      const normV = new THREE.Vector3();
+      const qSlope = new THREE.Quaternion();
+      const qYaw = new THREE.Quaternion();
+      const leafPal = [0xd9bc58, 0xc89a40, 0xe7d380, 0xa87638, 0x8f6232, 0xb88f46, 0xdfc46c];
+
+      for (let i = 0; i < count; i++) {
+        let x, z;
+        if (i < 760) {
+          // Dense golden leaf carpet across the Leafy Riverbank Trail (0:15-0:26)
+          z = lerp(22.6, 43.2, rand());
+          const cx = boardwalkCenterX(z);
+          x = lerp(cx - 2.35, 5.25, rand());
+        } else if (i < 970) {
+          // South trail approach
+          z = lerp(-26.0, -17.6, rand());
+          const cx = boardwalkCenterX(z);
+          x = lerp(cx - 2.2, 4.6, rand());
+        } else if (i < 1200) {
+          // Boardwalk uphill drainage ditch & retaining wall foot
+          z = lerp(-18.5, 24.0, rand());
+          const cx = boardwalkCenterX(z);
+          x = lerp(cx + 0.75, retainingWallBaseX(z) - 0.12, rand());
+        } else {
+          // Upper river cobble bank pockets
+          z = lerp(-20.0, 36.0, rand());
+          const cx = boardwalkCenterX(z);
+          x = cx - lerp(1.1, 4.8, Math.pow(rand(), 1.3));
+        }
+
+        const y = getTerrainHeight(x, z);
+        const hX = getTerrainHeight(x + 0.25, z) - y;
+        const hZ = getTerrainHeight(x, z + 0.25) - y;
+        normV.set(-hX, 0.25, -hZ).normalize();
+        qSlope.setFromUnitVectors(upV, normV);
+        qYaw.setFromAxisAngle(upV, rand() * Math.PI * 2);
+
+        const sc = lerp(0.85, 1.75, rand());
+        dummy.position.set(x, y + 0.012 + rand() * 0.016, z);
+        dummy.quaternion.copy(qSlope).multiply(qYaw);
+        dummy.scale.set(sc, sc, sc * lerp(0.85, 1.2, rand()));
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+
+        col.setHex(leafPal[Math.floor(rand() * leafPal.length)]);
+        col.multiplyScalar(lerp(0.82, 1.12, rand()));
+        inst.setColorAt(i, col);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.instanceColor.needsUpdate = true;
+      scene.add(inst);
+    }
+    buildTrailLeafLitterCarpet();
+
+    function buildFallingLeaves() {
+      const rand = mulberry32(90517);
+      const count = 75;
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.76,
+        metalness: 0.0,
+        side: THREE.DoubleSide,
+      });
+      const inst = new THREE.InstancedMesh(cuppedLeafGeo, mat, count);
+      const col = new THREE.Color();
+      const leafPal = [0xf0d672, 0xdcb04a, 0xc7893c, 0xe4c462];
+      const particles = [];
+
+      for (let i = 0; i < count; i++) {
+        const z = lerp(-20.0, 41.0, rand());
+        const x = boardwalkCenterX(z) + lerp(-5.5, 5.2, rand());
+        particles.push({
+          x,
+          y: lerp(1.8, 17.5, rand()),
+          z,
+          vy: lerp(0.32, 0.72, rand()),
+          phase: rand() * Math.PI * 2,
+          spin: lerp(1.1, 2.8, rand()) * (rand() < 0.5 ? -1 : 1),
+          sc: lerp(0.95, 1.55, rand()),
+        });
+        col.setHex(leafPal[Math.floor(rand() * leafPal.length)]);
+        inst.setColorAt(i, col);
+      }
+      inst.instanceColor.needsUpdate = true;
+      scene.add(inst);
+
+      const dummy = new THREE.Object3D();
+      return {
+        update(t, dt, windDir) {
+          const wx = windDir ? windDir.x * 26.0 : 0.45;
+          const wz = windDir ? windDir.y * 26.0 : 0.20;
+          for (let i = 0; i < count; i++) {
+            const p = particles[i];
+            p.y -= p.vy * dt;
+            p.x += (wx + Math.sin(t * 1.4 + p.phase) * 0.42) * dt;
+            p.z += (wz + Math.cos(t * 1.15 + p.phase) * 0.36) * dt;
+            if (p.y < 1.35 || p.z < -23.0 || p.z > 43.0 || p.x < -9.0 || p.x > 8.5) {
+              p.z = lerp(-18.0, 40.0, (p.phase / (Math.PI * 2) + t * 0.07) % 1);
+              p.x = boardwalkCenterX(p.z) + Math.sin(p.phase * 3.1 + t) * 4.4;
+              p.y = 14.5 + (i % 5) * 1.1;
+            }
+            dummy.position.set(p.x, p.y, p.z);
+            dummy.rotation.set(
+              Math.sin(t * 1.9 + p.phase) * 0.9,
+              t * p.spin + p.phase,
+              Math.cos(t * 1.6 + p.phase) * 0.85
+            );
+            dummy.scale.setScalar(p.sc);
+            dummy.updateMatrix();
+            inst.setMatrixAt(i, dummy.matrix);
+          }
+          inst.instanceMatrix.needsUpdate = true;
+        },
+      };
+    }
+    const fallingLeaves = buildFallingLeaves();
+
+    let roamerSky = null;
+    initRoamerSky({
+      scene,
+      camera,
+      initialTime: 0.12,
+      initialMood: 0.25,
+      sunAzimuth: 1.53,
+      renderer,
+      bounceLight,
+      twilightLight,
+      duskEmissiveMaterials,
+    })
+      .then((sky) => {
+        roamerSky = sky;
+        sky.upgradeRiverMaterial(beasRiver, boulderPositionsForFoam, scene.fog.density);
+      })
+      .catch((err) => console.error('[RoamerSky]', err));
+
+    // =========================================================================
+    // 9. CLAY / MATERIAL INSPECTION TOGGLE (KEY 'M')
+    // =========================================================================
+    let clayMode = false;
+    const clayMat = new THREE.MeshStandardMaterial({
+      color: 0xc9c5be,
+      roughness: 0.88,
+      metalness: 0.0,
+    });
+    const savedMaterials = new Map();
+
+    function toggleClayMode() {
+      clayMode = !clayMode;
+      scene.traverse((obj) => {
+        if (!obj.isMesh || obj.userData.skipClay) return;
+        if (clayMode) {
+          savedMaterials.set(obj, obj.material);
+          obj.material = clayMat;
+        } else if (savedMaterials.has(obj)) {
+          obj.material = savedMaterials.get(obj);
+        }
+      });
+      document.getElementById('btn-clay').classList.toggle('active', clayMode);
+      showToast(clayMode ? 'Clay Inspection Mode ON (Geometry & Scale)' : 'PBR Procedural Materials Restored');
+    }
+
+    // =========================================================================
+    // 10. INTERACTIVE WALK / FREE-FLY CAMERA CONTROLLER & 5 VIDEO PRESETS
+    // =========================================================================
+    const EYE_HEIGHT = 1.70;
+    const player = {
+      mode: 'walk', // 'walk' | 'fly'
+      pos: new THREE.Vector3(),
+      yaw: 0,
+      pitch: 0,
+    };
+
+    // 5 Camera Presets accurately matched to the reference video timestamps
+    const CAMERA_PRESETS = [
+      {
+        name: '1: Boardwalk Vista (0:33)',
+        mode: 'walk',
+        pos: () => new THREE.Vector3(boardwalkCenterX(-6.0), BOARDWALK.deckY + EYE_HEIGHT, -6.0),
+        lookAt: new THREE.Vector3(-4.5, 2.5, 16.0),
+      },
+      {
+        name: '2: Stone Wall & Cottage (0:35)',
+        mode: 'walk',
+        pos: () => new THREE.Vector3(boardwalkCenterX(2.0) - 0.35, BOARDWALK.deckY + EYE_HEIGHT, 2.0),
+        lookAt: new THREE.Vector3(7.5, 7.6, 4.5),
+      },
+      {
+        name: '3: River & V-Notch (0:31)',
+        mode: 'walk',
+        pos: () => new THREE.Vector3(boardwalkCenterX(6.0) - 0.48, BOARDWALK.deckY + EYE_HEIGHT, 6.0),
+        lookAt: new THREE.Vector3(-56.0, 8.5, 175.0),
+      },
+      {
+        name: '4: Leafy Trail (0:16)',
+        mode: 'walk',
+        pos: () => {
+          const x = 1.1, z = 34.5;
+          return new THREE.Vector3(x, getWalkSurfaceY(x, z) + EYE_HEIGHT, z);
+        },
+        lookAt: new THREE.Vector3(-1.8, 3.0, 14.0),
+      },
+      {
+        name: '5: Valley Overview',
+        mode: 'fly',
+        pos: () => new THREE.Vector3(-34.0, 26.0, -24.0),
+        lookAt: new THREE.Vector3(4.0, 4.5, 8.0),
+      },
+    ];
+
+    const camBtns = Array.from(document.querySelectorAll('.cam-btn'));
+    const btnMode = document.getElementById('btn-mode');
+
+    function setMode(nextMode, silent = false) {
+      player.mode = nextMode;
+      btnMode.textContent = nextMode === 'walk' ? 'Mode: Walk (F)' : 'Mode: Free-Fly (F)';
+      btnMode.classList.toggle('active', nextMode === 'walk');
+      if (nextMode === 'walk') {
+        // Clamp back into the walkable corridor smoothly
+        player.pos.z = clamp(player.pos.z, -24.5, 40.5);
+        const cx = boardwalkCenterX(player.pos.z);
+        if (player.pos.z >= BOARDWALK.zStart - 1.5 && player.pos.z <= BOARDWALK.zEnd + 1.5) {
+          player.pos.x = clamp(player.pos.x, cx - 0.58, cx + 0.58);
+        } else {
+          player.pos.x = clamp(player.pos.x, cx - 1.4, 4.6);
+        }
+        player.pos.y = getWalkSurfaceY(player.pos.x, player.pos.z) + EYE_HEIGHT;
+      }
+      if (!silent) showToast(nextMode === 'walk' ? 'First-Person Walk Mode (Grounded)' : 'Free-Fly Inspection Mode (WASD + Q/E)');
+    }
+
+    function applyPreset(idx) {
+      const p = CAMERA_PRESETS[idx];
+      if (!p) return;
+      setMode(p.mode, true);
+      player.pos.copy(p.pos());
+      camera.position.copy(player.pos);
+      camera.lookAt(p.lookAt);
+
+      // Extract yaw/pitch cleanly in YXZ Euler order
+      const eul = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+      player.yaw = eul.y;
+      player.pitch = clamp(eul.x, -1.42, 1.42);
+
+      camBtns.forEach((b, bi) => b.classList.toggle('active', bi === idx));
+      showToast(`View: ${p.name}`);
+    }
+
+    // Toast notification helper
+    let toastTimer = 0;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2100);
+    }
+
+    // Quick V-Notch Golden Sunset / Midday toggle (Key 'G')
+    let sunsetActive = false;
+    function toggleVNotchSunset() {
+      if (!roamerSky) return;
+      sunsetActive = !sunsetActive;
+      const sc = roamerSky.skyController;
+      sc.useRandomDrift = false;
+      sc.time = sunsetActive ? 0.595 : 0.12;
+      sc.mood = sunsetActive ? 0.42 : 0.25;
+      if (roamerSky.uniforms.uRayStrength) roamerSky.uniforms.uRayStrength.value = sunsetActive ? 1.05 : 0.45;
+      sc.apply();
+      sc._syncUI?.();
+      document.getElementById('btn-sunset').classList.toggle('active', sunsetActive);
+      showToast(sunsetActive ? 'V-Notch Golden Sunset ON (Press K for Sky Panel)' : 'Autumn Midday Daylight Restored');
+    }
+
+    function toggleTimeCycle() {
+      if (!roamerSky) return;
+      const playing = roamerSky.toggleAutoCycle();
+      const btn = document.getElementById('btn-cycle');
+      btn.classList.toggle('active', playing);
+      btn.textContent = playing ? 'Pause Cycle (P)' : 'Play Cycle (P)';
+      showToast(playing ? 'Day -> V-Notch Sunset -> Night Cycle Playing' : 'Time-of-Day Cycle Paused');
+    }
+
+    // Keyboard state
+    const keys = new Set();
+    window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      const code = e.code;
+      keys.add(code);
+      if (code === 'KeyF') setMode(player.mode === 'walk' ? 'fly' : 'walk');
+      if (code === 'KeyM') toggleClayMode();
+      if (code === 'KeyG') toggleVNotchSunset();
+      if (code === 'KeyP') toggleTimeCycle();
+      if (code >= 'Digit1' && code <= 'Digit5') applyPreset(Number(code.slice(5)) - 1);
+    });
+    window.addEventListener('keyup', (e) => keys.delete(e.code));
+    window.addEventListener('blur', () => keys.clear());
+
+    // Click-and-Drag Look + Optional Pointer Lock
+    let isDragging = false;
+    let lastPtrX = 0, lastPtrY = 0;
+    const crosshair = document.getElementById('crosshair');
+    const btnLock = document.getElementById('btn-lock');
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (document.pointerLockElement === canvas) return;
+      isDragging = true;
+      lastPtrX = e.clientX;
+      lastPtrY = e.clientY;
+      canvas.classList.add('dragging');
+      canvas.setPointerCapture?.(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (document.pointerLockElement === canvas) {
+        player.yaw -= e.movementX * 0.0022;
+        player.pitch = clamp(player.pitch - e.movementY * 0.0022, -1.45, 1.45);
+        return;
+      }
+      if (!isDragging) return;
+      const dx = e.clientX - lastPtrX;
+      const dy = e.clientY - lastPtrY;
+      lastPtrX = e.clientX;
+      lastPtrY = e.clientY;
+      player.yaw -= dx * 0.0034;
+      player.pitch = clamp(player.pitch - dy * 0.0034, -1.45, 1.45);
+    });
+    const endDrag = () => { isDragging = false; canvas.classList.remove('dragging'); };
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+
+    btnLock.addEventListener('click', () => {
+      if (document.pointerLockElement === canvas) {
+        document.exitPointerLock?.();
+      } else {
+        canvas.requestPointerLock?.();
+      }
+    });
+    document.addEventListener('pointerlockchange', () => {
+      const locked = document.pointerLockElement === canvas;
+      crosshair.style.display = locked ? 'block' : 'none';
+      btnLock.classList.toggle('active', locked);
+      btnLock.textContent = locked ? 'Unlock Mouse (Esc)' : 'Pointer Lock';
+    });
+
+    // HUD Buttons
+    btnMode.addEventListener('click', () => setMode(player.mode === 'walk' ? 'fly' : 'walk'));
+    document.getElementById('btn-clay').addEventListener('click', toggleClayMode);
+    document.getElementById('btn-sunset').addEventListener('click', toggleVNotchSunset);
+    document.getElementById('btn-cycle').addEventListener('click', toggleTimeCycle);
+    camBtns.forEach((b) => b.addEventListener('click', () => applyPreset(Number(b.dataset.preset))));
+
+    // Mobile Touch Movement Pad
+    const touchState = { fwd: false, back: false, left: false, right: false };
+    document.querySelectorAll('.t-btn').forEach((btn) => {
+      const dir = btn.dataset.dir;
+      const on = (e) => { e.preventDefault(); touchState[dir] = true; };
+      const off = (e) => { e.preventDefault(); touchState[dir] = false; };
+      btn.addEventListener('touchstart', on, { passive: false });
+      btn.addEventListener('touchend', off, { passive: false });
+      btn.addEventListener('touchcancel', off, { passive: false });
+      btn.addEventListener('mousedown', on);
+      btn.addEventListener('mouseup', off);
+      btn.addEventListener('mouseleave', off);
+    });
+
+    // Responsive Resize
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // 11. MAIN UPDATE & RENDER LOOP
+    // =========================================================================
+    const elFps = document.getElementById('stat-fps');
+    const elDraws = document.getElementById('stat-draws');
+    const elTris = document.getElementById('stat-tris');
+    const elPos = document.getElementById('stat-pos');
+
+    const fwdVec = new THREE.Vector3();
+    const rightVec = new THREE.Vector3();
+    const moveVec = new THREE.Vector3();
+    let prevTime = performance.now();
+    let elapsed = 0;
+    let fpsFrames = 0;
+    let fpsAccum = 0;
+
+    function updatePlayer(dt) {
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = player.yaw;
+      camera.rotation.x = player.pitch;
+      camera.rotation.z = 0;
+
+      const forwardIn = (keys.has('KeyW') || keys.has('ArrowUp') || touchState.fwd ? 1 : 0)
+                      - (keys.has('KeyS') || keys.has('ArrowDown') || touchState.back ? 1 : 0);
+      const strafeIn  = (keys.has('KeyD') || keys.has('ArrowRight') || touchState.right ? 1 : 0)
+                      - (keys.has('KeyA') || keys.has('ArrowLeft') || touchState.left ? 1 : 0);
+      const vertIn    = (keys.has('KeyE') || keys.has('Space') ? 1 : 0)
+                      - (keys.has('KeyQ') || keys.has('ControlLeft') ? 1 : 0);
+      const fast = keys.has('ShiftLeft') || keys.has('ShiftRight');
+
+      if (player.mode === 'walk') {
+        const speed = fast ? 5.6 : 2.9;
+        fwdVec.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+        rightVec.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+        moveVec.set(0, 0, 0)
+          .addScaledVector(fwdVec, forwardIn)
+          .addScaledVector(rightVec, strafeIn);
+        if (moveVec.lengthSq() > 0) {
+          moveVec.normalize().multiplyScalar(speed * dt);
+          player.pos.x += moveVec.x;
+          player.pos.z += moveVec.z;
+        }
+
+        // Soft corridor boundary clamping (inside boardwalk railings on deck, between bank & stone wall on trail)
+        player.pos.z = clamp(player.pos.z, -24.5, 40.5);
+        const cx = boardwalkCenterX(player.pos.z);
+        const onDeck = player.pos.z >= BOARDWALK.zStart - 0.8 && player.pos.z <= BOARDWALK.zEnd + 0.8;
+        if (onDeck) {
+          player.pos.x = clamp(player.pos.x, cx - 0.56, cx + 0.56);
+        } else {
+          player.pos.x = clamp(player.pos.x, cx - 2.6, 4.75);
+        }
+
+        const targetY = getWalkSurfaceY(player.pos.x, player.pos.z) + EYE_HEIGHT;
+        player.pos.y = lerp(player.pos.y, targetY, Math.min(1, dt * 12));
+      } else {
+        const speed = fast ? 24.0 : 10.5;
+        camera.getWorldDirection(fwdVec);
+        rightVec.crossVectors(fwdVec, camera.up).normalize();
+        moveVec.set(0, 0, 0)
+          .addScaledVector(fwdVec, forwardIn)
+          .addScaledVector(rightVec, strafeIn);
+        moveVec.y += vertIn;
+        if (moveVec.lengthSq() > 0) {
+          moveVec.normalize().multiplyScalar(speed * dt);
+          player.pos.add(moveVec);
+        }
+        player.pos.y = Math.max(getTerrainHeight(player.pos.x, player.pos.z) + 0.5, player.pos.y);
+      }
+
+      camera.position.copy(player.pos);
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const now = performance.now();
+      const dt = Math.min(0.05, (now - prevTime) * 0.001);
+      prevTime = now;
+      elapsed += dt;
+
+      updatePlayer(dt);
+
+      // Update sky & river animations
+      // skyDome.material.uniforms.uTime.value = elapsed;
+      if (!roamerSky) beasRiver.material.uniforms.uTime.value = elapsed;
+      fallingLeaves.update(elapsed, dt, roamerSky?.uniforms?.uWindDir?.value);
+
+      if (roamerSky) roamerSky.update(elapsed, dt);
+      renderer.render(scene, camera);
+
+      // Update compact telemetry twice per second
+      fpsFrames++;
+      fpsAccum += dt;
+      if (fpsAccum >= 0.45) {
+        elFps.textContent = Math.round(fpsFrames / fpsAccum);
+        elDraws.textContent = renderer.info.render.calls;
+        elTris.textContent = `${(renderer.info.render.triangles / 1000).toFixed(1)}k`;
+        elPos.textContent = `${player.pos.x.toFixed(1)}, ${player.pos.y.toFixed(1)}, ${player.pos.z.toFixed(1)}`;
+        fpsFrames = 0;
+        fpsAccum = 0;
+      }
+    }
+
+    // Initialize starting vista & begin animation loop after window load
+    window.onload = function () {
+      applyPreset(0);
+      animate();
+    };
+  </script>
+</body>
+</html>
