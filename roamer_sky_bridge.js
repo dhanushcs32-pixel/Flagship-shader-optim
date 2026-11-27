@@ -1,6 +1,17 @@
 import * as THREE from 'three';
-import { cloudFieldUniforms, updateCloudFieldUniforms } from './src/engine/cloud_field_uniforms.js';
+import { cloudFieldUniforms, updateCloudFieldUniforms, syncCloudPrecompute } from './src/engine/cloud_field_uniforms.js';
 import { SkySpectrumController } from './src/engine/sky_spectrum.js';
+import { createValleyShadowSystem } from './src/ultra/valley_shadows.js';
+import { createValleyIBL } from './src/ultra/valley_ibl.js';
+import { createHDRComposer } from './src/ultra/hdr_composer.js';
+import { createOpticalBeasRiver } from './src/ultra/beas_river_optical.js';
+import { createValleyFroxelSystem } from './src/ultra/valley_froxels.js';
+import { createUltraCloudBase3DTexture } from './src/ultra/clouds_ultra.js';
+import { createGTAOSSGISystem } from './src/ultra/gtao_ssgi.js';
+import { createValleyLife } from './src/ultra/valley_life.js';
+import { loadHimalayanPBRPack, applyHimalayanPBRPack } from './src/ultra/pbr_textures.js';
+import { upgradeFarForestWithGLBs } from './src/ultra/glb_forest.js';
+import { upgradeMountainsWithGLBs, reseatForestMeshesOnDEM, isOnMountainZone } from './src/ultra/glb_mountains.js';
 
 const VERT_SRC = `
 out vec3 vRayDir;
@@ -20,13 +31,17 @@ function smooth01(e0, e1, x) {
 
 function riverCenterX(z) {
     const d = Math.max(0.0, -85.0 - z);
-    return -38.5 + 0.0052 * d * d;
+    const meander = 4.8 * Math.sin(z * 0.015 + 0.35)
+                  + 2.4 * Math.cos(z * 0.035 - 0.80)
+                  + 1.1 * Math.sin(z * 0.072 + 1.70);
+    return -42.5 + 0.0052 * d * d + meander;
 }
 
 function riverHalfW(z) {
     const d = Math.max(0.0, -85.0 - z);
     const slope = 0.0104 * d;
-    return 28.0 * Math.min(1.45, Math.hypot(1.0, slope));
+    const varW = 21.5 + 3.6 * Math.sin(z * 0.021 - 0.50) + 1.7 * Math.cos(z * 0.053 + 1.10);
+    return varW * Math.min(1.45, Math.hypot(1.0, slope));
 }
 
 /**
@@ -314,6 +329,120 @@ function createMountainDetailTexture() {
     return tex;
 }
 
+/**
+ * Pre-bakes seamless 512x512 Himalayan Rounded River Cobble & Coarse Gravel Shingle PBR Maps
+ * for near/far gravel bars and the transparent submerged Beas riverbed (matched to image_8aa3f6 & 161610).
+ */
+function createRiverGravelTextures() {
+    const N = 512;
+    const alb = new Uint8Array(N * N * 4);
+    const hBuf = new Float32Array(N * N);
+    const nrm = new Uint8Array(N * N * 4);
+
+    const hash = (ix, iy, s) => {
+        let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(s, 1442695041);
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    };
+
+    // Two layered periodic Voronoi stone grids: medium river cobbles (14x14) + dense pebbles (32x32)
+    const makeCells = (G, seed) => {
+        const pts = new Float32Array(G * G * 6); // ox, oy, rx, ry, tone, warm
+        let k = 0;
+        for (let y = 0; y < G; y++) {
+            for (let x = 0; x < G; x++) {
+                pts[k++] = 0.14 + hash(x, y, seed) * 0.72;
+                pts[k++] = 0.14 + hash(x, y, seed + 17) * 0.72;
+                pts[k++] = 0.78 + hash(x, y, seed + 31) * 0.44;
+                pts[k++] = 0.78 + hash(x, y, seed + 53) * 0.44;
+                pts[k++] = hash(x, y, seed + 71);
+                pts[k++] = hash(x, y, seed + 97);
+            }
+        }
+        return pts;
+    };
+    const c14 = makeCells(14, 109);
+    const c32 = makeCells(32, 317);
+
+    const evalGrid = (u, v, G, pts) => {
+        const gx = u * G, gy = v * G;
+        const ix = Math.floor(gx), iy = Math.floor(gy);
+        const fx = gx - ix, fy = gy - iy;
+        let d1 = 9.0, d2 = 9.0, tone = 0.5, warm = 0.5;
+        for (let dy = -1; dy <= 1; dy++) {
+            const cy = ((iy + dy) % G + G) % G;
+            for (let dx = -1; dx <= 1; dx++) {
+                const cx = ((ix + dx) % G + G) % G;
+                const o = (cy * G + cx) * 6;
+                const px = (dx + pts[o] - fx) * pts[o + 2];
+                const py = (dy + pts[o + 1] - fy) * pts[o + 3];
+                const d = Math.hypot(px, py);
+                if (d < d1) { d2 = d1; d1 = d; tone = pts[o + 4]; warm = pts[o + 5]; }
+                else if (d < d2) { d2 = d; }
+            }
+        }
+        const edge = smooth01(0.02, 0.22, d2 - d1);
+        const dome = Math.pow(clamp01(1.0 - d1 * 1.15), 0.55) * edge;
+        return [dome, edge, tone, warm];
+    };
+
+    for (let y = 0; y < N; y++) {
+        const v = y / N;
+        for (let x = 0; x < N; x++) {
+            const u = x / N;
+            const [dA, eA, tA, wA] = evalGrid(u, v, 14, c14);
+            const [dB, eB, tB, wB] = evalGrid(u, v, 32, c32);
+            const useA = dA >= dB * 0.82;
+            const dome = Math.max(dA, dB * 0.85);
+            const edge = useA ? eA : eB;
+            const tone = useA ? tA : tB;
+            const warm = useA ? wA : wB;
+            const grit = hash(x & 255, y & 255, 503);
+
+            const hVal = clamp01(dome * 0.86 + grit * 0.14);
+            hBuf[y * N + x] = hVal;
+
+            // Authentic Kullu river cobble palette: pale granite, river slate, dusty grey-buff, occasional white quartz
+            const baseL = (72 + tone * 116) * (0.46 + 0.58 * edge) + (grit - 0.5) * 18;
+            const r = baseL * (0.96 + warm * 0.12);
+            const g = baseL * (0.97 + warm * 0.06);
+            const b = baseL * (1.03 - warm * 0.10);
+            const i4 = (y * N + x) * 4;
+            alb[i4]     = Math.max(24, Math.min(232, Math.round(r)));
+            alb[i4 + 1] = Math.max(24, Math.min(228, Math.round(g)));
+            alb[i4 + 2] = Math.max(26, Math.min(224, Math.round(b)));
+            alb[i4 + 3] = Math.round(clamp01(0.76 + (1.0 - edge) * 0.22) * 255);
+        }
+    }
+
+    for (let y = 0; y < N; y++) {
+        const ym = (y - 1 + N) & (N - 1), yp = (y + 1) & (N - 1);
+        for (let x = 0; x < N; x++) {
+            const xm = (x - 1 + N) & (N - 1), xp = (x + 1) & (N - 1);
+            const dx = (hBuf[y * N + xp] - hBuf[y * N + xm]) * 3.8;
+            const dy = (hBuf[yp * N + x] - hBuf[ym * N + x]) * 3.8;
+            const invL = 1.0 / Math.hypot(dx, dy, 1.0);
+            const i4 = (y * N + x) * 4;
+            nrm[i4]     = Math.round(clamp01(-dx * invL * 0.5 + 0.5) * 255);
+            nrm[i4 + 1] = Math.round(clamp01(-dy * invL * 0.5 + 0.5) * 255);
+            nrm[i4 + 2] = Math.round(clamp01(hBuf[y * N + x]) * 255);
+            nrm[i4 + 3] = 255;
+        }
+    }
+
+    const makeTex = (buf, isSRGB) => {
+        const t = new THREE.DataTexture(buf, N, N, THREE.RGBAFormat);
+        t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+        t.generateMipmaps = true;
+        t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+        t.anisotropy = 4;
+        t.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        t.needsUpdate = true;
+        return t;
+    };
+    return { map: makeTex(alb, true), normalMap: makeTex(nrm, false) };
+}
+
 export async function initRoamerSky({
     scene,
     camera,
@@ -326,23 +455,42 @@ export async function initRoamerSky({
     bounceLight = null,
     twilightLight = null,
     duskEmissiveMaterials = [],
+    ultraHDR = false,
+    sampleValleyY = null,
+    valleyGroup = null,
+    forestRefs = null,
+    mountainMeshes = null,
 } = {}) {
+    const domeFragUrl = ultraHDR ? './src/ultra/clouds_cinematic.frag.glsl' : './src/shaders/fishbowl_dome.frag.glsl';
     const [fragRes, shadowRes] = await Promise.all([
-        fetch('./src/shaders/fishbowl_dome.frag.glsl'),
+        fetch(domeFragUrl),
         fetch('./src/shaders/cloud_shadow_chunk.glsl'),
     ]);
     if (!fragRes.ok) throw new Error(`Could not load fishbowl_dome.frag.glsl (${fragRes.status})`);
     if (!shadowRes.ok) throw new Error(`Could not load cloud_shadow_chunk.glsl (${shadowRes.status})`);
 
     const [fragSrc, cloudShadowChunk] = await Promise.all([fragRes.text(), shadowRes.text()]);
+    if (cloudFieldUniforms.uLinearHDR) {
+        cloudFieldUniforms.uLinearHDR.value = ultraHDR ? 1.0 : 0.0;
+    }
+    if (!cloudFieldUniforms.uFrameIndex) {
+        cloudFieldUniforms.uFrameIndex = { value: 0.0 };
+    }
 
     // 1. Inverted cube volumetric cloud & atmosphere dome (early-Z rejects behind 3D scene)
+    const domeUniforms = ultraHDR
+        ? {
+            ...cloudFieldUniforms,
+            uCloudBase3D: { value: createUltraCloudBase3DTexture(128) },
+            uCloudQuality: { value: 1.0 },
+        }
+        : cloudFieldUniforms;
     const domeGeo = new THREE.BoxGeometry(100, 100, 100);
     const domeMat = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
         vertexShader: VERT_SRC,
         fragmentShader: fragSrc,
-        uniforms: cloudFieldUniforms,
+        uniforms: domeUniforms,
         side: THREE.BackSide,
         depthWrite: false,
         depthTest: true,
@@ -371,9 +519,89 @@ export async function initRoamerSky({
     });
     skyController.sunAzimuth = sunAzimuth;
     skyController.apply();
+    syncCloudPrecompute(cloudFieldUniforms);
 
-    // 3. Inject 1:1 slanted cloud shadows + foliage wind/SSS + wet shoreline/AO + hyper-realistic triplanar mountains
+    // Fix clipped sunLight shadow frustum (sun sits ~300m away while old far plane was 220m!)
+    // + throttle 2048^2 shadow re-renders (~13 Hz for swaying foliage; instant whenever sun moves)
+    const sunDirLight = skyController._dirLight;
+    const lastShadowSun = new THREE.Vector3(99, 99, 99);
+    let shadowRefreshAccum = 0;
+    let pendingShadowRefresh = true;
+    function syncSunShadowFrustum() {
+        if (!sunDirLight?.shadow?.camera) return;
+        const d = sunDirLight.position.distanceTo(sunDirLight.target.position);
+        const sc = sunDirLight.shadow.camera;
+        const nextNear = Math.max(1.0, d - 95.0);
+        const nextFar  = d + 95.0;
+        if (Math.abs(sc.near - nextNear) > 0.5 || Math.abs(sc.far - nextFar) > 0.5) {
+            sc.near = nextNear;
+            sc.far = nextFar;
+            sc.updateProjectionMatrix();
+        }
+    }
+    if (ultraHDR && renderer && sunDirLight) {
+        renderer.shadowMap.autoUpdate = false;
+        sunDirLight.shadow.bias = -0.0004;
+        sunDirLight.shadow.normalBias = 0.035;
+        syncSunShadowFrustum();
+    }
+
+    // 2B. Slice 1 Ultra-HDR Systems: Alpine Mountain Shadows + Dynamic Valley PMREM IBL + Linear-HDR AgX Composer
+    const dummyValleyData = new Uint8Array([255, 255, 0, 255]);
+    const dummyValleyTex = new THREE.DataTexture(dummyValleyData, 1, 1, THREE.RGBAFormat);
+    dummyValleyTex.colorSpace = THREE.NoColorSpace;
+    dummyValleyTex.needsUpdate = true;
+    const valleyShadowUniforms = {
+        uValleyShadowTex: { value: dummyValleyTex },
+        uValleyShadowBounds: { value: new THREE.Vector4(-1960, -760, 1 / 2880, 1 / 1480) },
+        uValleyShadowEnabled: { value: 0.0 },
+    };
+
+    let valleyShadows = null;
+    if (ultraHDR && renderer && typeof sampleValleyY === 'function') {
+        valleyShadows = createValleyShadowSystem(renderer, sampleValleyY);
+        valleyShadows.update(cloudFieldUniforms.uSunDir.value, true);
+        Object.assign(valleyShadowUniforms, valleyShadows.uniforms);
+    }
+
+    let valleyIBL = null;
+    if (ultraHDR && renderer) {
+        valleyIBL = createValleyIBL(renderer, scene, cloudFieldUniforms);
+        valleyIBL.update(1.0, true);
+        // Slightly rebalance hemisphere fill now that dynamic PMREM sky/valley IBL supplies real PBR ambient
+        if (skyController._baseHemiIntensity) skyController._baseHemiIntensity *= 0.62;
+        if (skyController._baseDirIntensity) skyController._baseDirIntensity *= 1.45;
+        skyController.apply();
+        syncCloudPrecompute(cloudFieldUniforms);
+    }
+
+    const hdrComposer = (ultraHDR && renderer)
+        ? createHDRComposer(renderer, window.innerWidth, window.innerHeight, renderer.getPixelRatio())
+        : null;
+    const valleyFroxels = (ultraHDR && renderer)
+        ? createValleyFroxelSystem(renderer, cloudFieldUniforms, valleyShadowUniforms, cloudShadowChunk)
+        : null;
+    const gtaoSSGI = (ultraHDR && renderer)
+        ? createGTAOSSGISystem(renderer, window.innerWidth, window.innerHeight, renderer.getPixelRatio())
+        : null;
+    const valleyLife = (ultraHDR && renderer)
+        ? createValleyLife(scene, cloudFieldUniforms, valleyShadowUniforms)
+        : null;
+    let opticalRiver = null;
+    if (valleyFroxels && scene.fog) {
+        // Froxel volume handles valley air; disable redundant exponential scene fog to prevent musty washout
+        scene.fog.density = 0.00004;
+    }
+
+    // 3. Inject 1:1 slanted cloud shadows + foliage wind/SSS + gravel shingle/wetness + hero bark POM + mountains
     const mtnDetailTex = createMountainDetailTexture();
+    const riverGravelTex = createRiverGravelTextures();
+    const sharedRiverGravelMap = { value: riverGravelTex.map };
+    const sharedRiverGravelNorm = { value: riverGravelTex.normalMap };
+    const sharedMtnCliffMap = { value: mtnDetailTex };
+    const sharedMtnCliffNorm = { value: mtnDetailTex };
+    const sharedMtnMossMap = { value: mtnDetailTex };
+    const sharedMtnPbrEnabled = { value: 0.0 };
     const patched = new Set();
     function patchMaterial(mat) {
         if (!mat || patched.has(mat) || !mat.isMeshStandardMaterial) return;
@@ -382,11 +610,19 @@ export async function initRoamerSky({
         const aerial = mat.userData?.roamerAerial || null;
         const wetShore = mat.userData?.roamerWetShore || null;
         const mountain = mat.userData?.roamerMountain || null;
+        const heroBark = mat.userData?.roamerHeroBark || null;
+        // Keep matte bark/terrain/mountains from catching excessive metallic PMREM highlights
+        if (ultraHDR && mat.roughness >= 0.85 && !wetShore) {
+            mat.envMapIntensity = mountain ? 0.42 : 0.34;
+        } else if (ultraHDR && wetShore) {
+            mat.envMapIntensity = 0.55;
+        }
         mat.customProgramCacheKey = () => (
-            `roamer-cs-v10-${foliage ? 'f' : ''}${aerial ? 'a' : ''}${wetShore ? 'w' : ''}${mountain ? 'm' : ''}`
+            `roamer-cs-v16-${ultraHDR ? 'hdr' : 'ldr'}-${foliage ? 'f' : ''}${aerial ? 'a' : ''}${wetShore ? 'w' : ''}${mountain ? 'm' : ''}${heroBark ? 'b' : ''}`
         );
         mat.onBeforeCompile = (shader) => {
             Object.assign(shader.uniforms, cloudFieldUniforms);
+            Object.assign(shader.uniforms, valleyShadowUniforms);
             if (foliage) {
                 shader.uniforms.uFoliageWindAmp = { value: foliage.windAmp ?? 0.10 };
                 shader.uniforms.uFoliageAnchorMode = { value: foliage.anchorMode ?? 0.0 };
@@ -398,8 +634,8 @@ export async function initRoamerSky({
                 shader.uniforms.uFoliageBounce = { value: foliage.bounceGain ?? 1.0 };
             }
             if (aerial) {
-                shader.uniforms.uAerialStart = { value: aerial.startDist ?? 110.0 };
-                shader.uniforms.uAerialEnd = { value: aerial.endDist ?? 520.0 };
+                shader.uniforms.uAerialStart = { value: valleyFroxels ? Math.max(aerial.startDist ?? 110.0, 560.0) : (aerial.startDist ?? 110.0) };
+                shader.uniforms.uAerialEnd = { value: valleyFroxels ? Math.max(aerial.endDist ?? 520.0, 2200.0) : (aerial.endDist ?? 520.0) };
                 shader.uniforms.uAlpenglowAmp = { value: aerial.alpenglow ?? 0.70 };
             }
             if (wetShore) {
@@ -407,14 +643,26 @@ export async function initRoamerSky({
                 shader.uniforms.uWetDarken = { value: wetShore.darken ?? 0.90 };
                 shader.uniforms.uWetSheen = { value: wetShore.sheen ?? 0.85 };
                 shader.uniforms.uContactAO = { value: wetShore.contactAO ?? 0.0 };
+                shader.uniforms.uRiverGravelMap = sharedRiverGravelMap;
+                shader.uniforms.uRiverGravelNorm = sharedRiverGravelNorm;
             }
             if (mountain) {
                 shader.uniforms.uMtnDetailTex = { value: mtnDetailTex };
+                shader.uniforms.uMtnCliffMap = sharedMtnCliffMap;
+                shader.uniforms.uMtnCliffNorm = sharedMtnCliffNorm;
+                shader.uniforms.uMtnMossMap = sharedMtnMossMap;
+                shader.uniforms.uMtnPbrEnabled = sharedMtnPbrEnabled;
                 shader.uniforms.uMtnSnowAlt = { value: mountain.snowAlt ?? 205.0 };
                 shader.uniforms.uMtnDetailGain = { value: mountain.detailGain ?? 1.0 };
             }
+            if (heroBark) {
+                const pomUni = { value: heroBark.heightTex };
+                mat.userData._pomUniform = pomUni;
+                shader.uniforms.uBarkHeightMap = pomUni;
+                shader.uniforms.uBarkPomScale = { value: heroBark.scale ?? 0.042 };
+            }
 
-            const needsWorldNorm = Boolean(wetShore || mountain || foliage);
+            const needsWorldNorm = Boolean(wetShore || mountain || foliage || heroBark);
             const worldNormVarying = needsWorldNorm ? '\nvarying vec3 vRoamerWorldNormal;' : '';
             const mtnVertHeader = mountain ? '\nattribute vec3 aMtnData;\nvarying vec3 vMtnData;' : '';
             const vertHeader = foliage
@@ -490,7 +738,11 @@ export async function initRoamerSky({
            uniform vec3  uSkyZenith;
            uniform vec3  uSunColor;
            uniform float uSunsetFactor;
-           uniform float uNightFactor;`
+           uniform float uNightFactor;
+           uniform vec3  uSunLin;
+           uniform vec3  uSkyZenLin;
+           uniform vec3  uSkyHorizLin;
+           uniform vec3  uSkyMtnZenLin;`
                 : '';
 
             const fragFoliageUniforms = foliage
@@ -512,12 +764,23 @@ export async function initRoamerSky({
                 ? `uniform float uWetWaterY;
            uniform float uWetDarken;
            uniform float uWetSheen;
-           uniform float uContactAO;`
+           uniform float uContactAO;
+           uniform sampler2D uRiverGravelMap;
+           uniform sampler2D uRiverGravelNorm;`
+                : '';
+
+            const fragHeroBarkUniforms = heroBark
+                ? `uniform sampler2D uBarkHeightMap;
+           uniform float uBarkPomScale;`
                 : '';
 
             const fragMtnUniforms = mountain
                 ? `varying vec3  vMtnData;
            uniform sampler2D uMtnDetailTex;
+           uniform sampler2D uMtnCliffMap;
+           uniform sampler2D uMtnCliffNorm;
+           uniform sampler2D uMtnMossMap;
+           uniform float uMtnPbrEnabled;
            uniform float uMtnSnowAlt;
            uniform float uMtnDetailGain;`
                 : '';
@@ -527,7 +790,7 @@ export async function initRoamerSky({
            vec3 roamerWn = normalize(vRoamerWorldNormal);
            vec3 roamerSunN = normalize(uSunDir);
            float roamerSunUp = smoothstep(-0.04, 0.16, uSunDir.y) * (1.0 - uNightFactor * 0.92);
-           float roamerDirectVis = 1.0 - roamerCS * 0.80;
+           float roamerDirectVis = roamerMtnSunVis * (1.0 - roamerCS * 0.80);
            float roamerOpen = clamp(vRoamerCanopyOpen, 0.25, 1.05);
 
            // Linear-space leaf/grass vs. neutral woody-twig separation (fixes sRGB threshold bug)
@@ -540,10 +803,10 @@ export async function initRoamerSky({
              0.0, 1.0
            );
 
-           // Linearized live sky, sun & autumn valley-floor bounce radiance
-           vec3 roamerSunLin    = pow(max(uSunColor, vec3(1e-4)), vec3(2.2));
-           vec3 roamerZenithLin = pow(max(mix(uSkyMid, uSkyZenith, 0.52), vec3(1e-4)), vec3(2.2));
-           vec3 roamerHorizLin  = pow(max(mix(uSkyHorizon, uSkyHorizonWarm, uSunsetFactor * 0.65), vec3(1e-4)), vec3(2.2));
+           // CPU-linearized live sky, sun & autumn valley-floor bounce radiance (zero fragment pows!)
+           vec3 roamerSunLin    = uSunLin;
+           vec3 roamerZenithLin = uSkyZenLin;
+           vec3 roamerHorizLin  = uSkyHorizLin;
            vec3 roamerGroundLin = mix(vec3(0.26, 0.17, 0.07), vec3(0.42, 0.19, 0.07), uSunsetFactor) * (1.0 - uNightFactor * 0.90);
 
            // 1) RAGE-style 3-direction multi-bounce canopy GI (linear-calibrated to 2.35 sun; chroma lift without crushing dark leaves)
@@ -559,7 +822,9 @@ export async function initRoamerSky({
 
            // 2) All-angle thin-leaf mesophyll transmittance (side-lit internal glow + stained-glass backlit lobe)
            vec3 roamerSssH = normalize(roamerSunN + roamerWn * 0.35);
-           float roamerBackTight = pow(clamp(dot(roamerV, -roamerSssH), 0.0, 1.0), 4.0);
+           float roamerBt = clamp(dot(roamerV, -roamerSssH), 0.0, 1.0);
+           float roamerBt2 = roamerBt * roamerBt;
+           float roamerBackTight = roamerBt2 * roamerBt2;
            float roamerBackBroad = 0.20 + 0.46 * pow(clamp(dot(roamerV, -roamerSunN), 0.0, 1.0), 1.55)
                                  + 0.28 * clamp(dot(-roamerWn, roamerSunN), 0.0, 1.0);
            float roamerOptThin = roamerLeafThin * mix(0.35, 1.18, roamerOpen);
@@ -570,60 +835,106 @@ export async function initRoamerSky({
 
            // 3) Waxy adaxial (top-surface) cuticle Fresnel reflection & sun-glint leaf shimmer
            float roamerAdaxial = smoothstep(-0.20, 0.55, roamerWn.y);
-           float roamerFres = pow(max(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 1e-4), 4.0);
+           float roamerFr1 = max(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 0.0);
+           float roamerFr2 = roamerFr1 * roamerFr1;
+           float roamerFres = roamerFr2 * roamerFr2;
            vec3 roamerHalf = normalize(roamerSunN + roamerV);
            float roamerShimmer = 0.72 + 0.28 * sin(dot(vRoamerWorldPos.xz, vec2(8.7, 11.3)) + vRoamerWorldPos.y * 5.2);
-           float roamerLeafSpec = pow(max(dot(roamerWn, roamerHalf), 1e-4), 24.0) * roamerShimmer * 0.48 * roamerSunUp * roamerDirectVis;
+           float rLs1 = max(dot(roamerWn, roamerHalf), 0.0);
+           float rLs2 = rLs1 * rLs1;
+           float rLs4 = rLs2 * rLs2;
+           float rLs8 = rLs4 * rLs4;
+           float roamerLeafSpec = (rLs8 * rLs8 * rLs8) * roamerShimmer * 0.48 * roamerSunUp * roamerDirectVis;
            outgoingLight += (roamerHorizLin * (0.015 + 0.075 * roamerFres) * (1.0 - uNightFactor * 0.85)
              + roamerSunLin * roamerLeafSpec) * roamerAdaxial * roamerLeafThin * roamerOpen * uFoliageCuticle;`
                 : '';
 
-            const fragWetShoreCode = wetShore
+            // Dynamic meandering gravel-bar cobble shingle + physical PBR shoreline hydration
+            const fragWetPbrPrep = wetShore
                 ? `float wBendD = max(-85.0 - vRoamerWorldPos.z, 0.0);
-           float wRc = -38.5 + 0.0052 * wBendD * wBendD;
+           float wMeander = 4.8 * sin(vRoamerWorldPos.z * 0.015 + 0.35)
+                          + 2.4 * cos(vRoamerWorldPos.z * 0.035 - 0.80)
+                          + 1.1 * sin(vRoamerWorldPos.z * 0.072 + 1.70);
+           float wRc = -42.5 + 0.0052 * wBendD * wBendD + wMeander;
            float wSlope = 0.0104 * wBendD;
-           float wRw = 28.0 * min(1.45, sqrt(1.0 + wSlope * wSlope));
+           float wVarW = 21.5 + 3.6 * sin(vRoamerWorldPos.z * 0.021 - 0.50) + 1.7 * cos(vRoamerWorldPos.z * 0.053 + 1.10);
+           float wRw = wVarW * min(1.45, sqrt(1.0 + wSlope * wSlope));
            float wNearRiver = 1.0 - smoothstep(wRw + 0.8, wRw + 9.5, abs(vRoamerWorldPos.x - wRc));
            float wNoise = roamerSimplex2D(vRoamerWorldPos.xz * 0.65) * 0.26 + roamerSimplex2D(vRoamerWorldPos.xz * 2.2) * 0.11;
            float wHeight = (vRoamerWorldPos.y - uWetWaterY) - wNoise;
-           // 2-stage RAGE shoreline hydration: higher porous damp collar + lower glossy water film
-           float wPorous = (1.0 - smoothstep(-0.04, 0.62, wHeight)) * wNearRiver;
-           float wFilm   = (1.0 - smoothstep(-0.08, 0.34, wHeight)) * wNearRiver;
+           float wPorous = (1.0 - smoothstep(-0.04, 0.58, wHeight)) * wNearRiver;
+           float wFilm   = (1.0 - smoothstep(-0.08, 0.30, wHeight)) * wNearRiver;
+           float wGravelMask = 0.0;
+           vec2 wGravelNormXY = vec2(0.0);
+           if (uContactAO > 0.01) {
+             // Authentic gravelly Himalayan cobble shingle on near beach, far shingle bar & submerged riverbed!
+             float zClG = clamp(vRoamerWorldPos.z, -24.0, 34.0);
+             float bwCxG = 0.54 * sin(zClG * 0.145) + 0.26 * cos(zClG * 0.08 - 0.45);
+             float gNoise = roamerSimplex2D(vRoamerWorldPos.xz * 0.18) * 1.4;
+             float nearShingle = 1.0 - smoothstep(bwCxG - 5.2, bwCxG - 2.1, vRoamerWorldPos.x + gNoise);
+             float farShingleBar = 1.0 - smoothstep(wRc - wRw - 15.0, wRc - wRw - 23.0, vRoamerWorldPos.x - gNoise);
+             wGravelMask = clamp(nearShingle * farShingleBar, 0.0, 1.0);
+             if (wGravelMask > 0.01) {
+               // Domain-warped non-periodic shingle sampling (eliminates aerial grid tiling in Preset 5!)
+               vec2 gWarp = vec2(
+                 roamerSimplex2D(vRoamerWorldPos.xz * 0.075 + vec2(1.7, 4.3)),
+                 roamerSimplex2D(vRoamerWorldPos.xz * 0.075 + vec2(9.2, 2.8))
+               ) * 0.48;
+               vec2 gUv1 = vRoamerWorldPos.xz * 0.21 + gWarp;
+               vec2 gUv2 = mat2(0.766, -0.643, 0.643, 0.766) * vRoamerWorldPos.xz * 0.47 - gWarp * 0.75 + vec2(0.37, 0.71);
+               vec2 gUv3 = mat2(0.342, 0.940, -0.940, 0.342) * vRoamerWorldPos.xz * 0.11 + gWarp * 0.35;
+               vec3 gCol1 = texture2D(uRiverGravelMap, gUv1).rgb;
+               vec3 gCol2 = texture2D(uRiverGravelMap, gUv2).rgb;
+               float gPatch = smoothstep(0.28, 0.74, roamerSimplex2D(vRoamerWorldPos.xz * 0.11 + vec2(3.1, 6.4)));
+               vec3 gravelCol = mix(gCol1, gCol2, 0.36 + 0.34 * gPatch);
+               // River-sorted pale sandy silt ribbons & darker damp cobble pockets across wide gravel bars
+               float barWave = roamerSimplex2D(vec2((vRoamerWorldPos.x - wRc) * 0.18, vRoamerWorldPos.z * 0.032));
+               float siltRibbon = smoothstep(0.62, 0.86, barWave) * smoothstep(-0.15, 0.35, vRoamerWorldPos.y);
+               gravelCol = mix(gravelCol, vec3(0.46, 0.44, 0.40) * (0.88 + 0.24 * gCol2.r), siltRibbon * 0.58);
+               gravelCol *= (0.76 + 0.40 * roamerSimplex2D(vRoamerWorldPos.xz * 0.065 + vec2(5.2, 1.9)));
+               // Undo dark vertex-color underwater tint so submerged cobbles refract cleanly!
+               vec3 invTint = vec3(1.0) / max(vColor.rgb, vec3(0.22));
+               vec3 unlitGravel = gravelCol * mix(vec3(1.0), invTint * 0.78, smoothstep(0.45, -0.25, vRoamerWorldPos.y));
+               diffuseColor.rgb = mix(diffuseColor.rgb, unlitGravel, wGravelMask * 0.94);
+               vec2 gnA = texture2D(uRiverGravelNorm, gUv1).rg * 2.0 - 1.0;
+               vec2 gnB = texture2D(uRiverGravelNorm, gUv2).rg * 2.0 - 1.0;
+               vec2 gnC = texture2D(uRiverGravelNorm, gUv3).rg * 2.0 - 1.0;
+               wGravelNormXY = (gnA * 0.50 + gnB * 0.34 + gnC * 0.16) * (1.0 - siltRibbon * 0.45) * wGravelMask;
+             }
+           }
            if (wPorous > 0.004) {
-             outgoingLight *= mix(1.0, 0.54, wPorous * uWetDarken);
-           }
-           if (wFilm > 0.004) {
-             vec3 wN = normalize(vRoamerWorldNormal);
-             vec3 wV = normalize(cameraPosition - vRoamerWorldPos);
-             vec3 wSun = normalize(uSunDir);
-             float wFres = pow(max(1.0 - max(dot(wN, wV), 0.0), 1e-4), 3.6);
-             vec3 wH = normalize(wSun + wV);
-             float wSunVis = smoothstep(-0.02, 0.10, wSun.y) * (1.0 - uNightFactor * 0.92) * (1.0 - roamerCS * 0.80);
-             float wSpec = pow(max(dot(wN, wH), 1e-4), 72.0) * 0.84 * wSunVis;
-             vec3 wSkyLin = pow(max(mix(uSkyHorizon, uSkyMid, 0.35), vec3(1e-4)), vec3(2.2));
-             outgoingLight += (wSkyLin * (0.10 + 0.36 * wFres) + uSunColor * wSpec) * wFilm * uWetSheen;
-           }
+             vec3 wetAlb = pow(max(diffuseColor.rgb, vec3(1e-4)), vec3(1.48)) * 0.56;
+             diffuseColor.rgb = mix(diffuseColor.rgb, wetAlb, wPorous * clamp(uWetDarken, 0.0, 1.0));
+           }`
+                : '';
+
+            const fragWetRough = wetShore
+                ? `if (wFilm > 0.004) {
+             roughnessFactor = mix(roughnessFactor, 0.11, wFilm * clamp(uWetSheen * 0.85, 0.0, 0.92));
+           }`
+                : '';
+
+            const fragWetGravelNorm = wetShore
+                ? `if (wGravelMask > 0.01) {
+             vec3 gWn = normalize(vRoamerWorldNormal + vec3(wGravelNormXY.x * 0.95, 0.0, wGravelNormXY.y * 0.95));
+             normal = normalize((viewMatrix * vec4(gWn, 0.0)).xyz);
+           }`
+                : '';
+
+            const fragWetShoreCode = wetShore
+                ? `
            if (uContactAO > 0.01) {
              // World-space anti-tiling macro breakup + dry papery leaf-carpet raking sheen
              float gDrift = roamerSimplex2D(vRoamerWorldPos.xz * 0.14) * 0.65 + roamerSimplex2D(vRoamerWorldPos.xz * 0.46) * 0.35;
              vec3 gMacroTint = mix(vec3(0.84, 0.82, 0.79), vec3(1.14, 1.11, 1.04), gDrift);
              outgoingLight *= mix(vec3(1.0), gMacroTint, 0.65);
-             // Convert far riverbank strip into authentic pale Himalayan grey-beige river cobble shingle (matches 192247 & 192312)
-             float farBankD = (wRc - wRw) - vRoamerWorldPos.x;
-             float farShingle = smoothstep(-0.8, 1.4, farBankD) * (1.0 - smoothstep(8.5, 13.5, farBankD));
-             if (farShingle > 0.01) {
-               float shLuma = dot(outgoingLight, vec3(0.30, 0.56, 0.14));
-               float shPeb = 0.84 + 0.32 * roamerSimplex2D(vRoamerWorldPos.xz * 1.85);
-               vec3 shCol = vec3(shLuma * 1.52, shLuma * 1.48, shLuma * 1.42) * shPeb;
-               outgoingLight = mix(outgoingLight, shCol, farShingle * 0.84);
-             }
-             float gDryMask = (1.0 - wPorous) * (1.0 - smoothstep(4.5, 11.0, vRoamerWorldPos.y));
+             float gDryMask = (1.0 - wPorous) * (1.0 - wGravelMask) * (1.0 - smoothstep(4.5, 11.0, vRoamerWorldPos.y));
              if (gDryMask > 0.02) {
                vec3 gN = normalize(vRoamerWorldNormal);
                vec3 gV = normalize(cameraPosition - vRoamerWorldPos);
                float gGraze = pow(max(1.0 - max(dot(gN, gV), 0.0), 1e-4), 3.4);
                float gSpark = 0.65 + 0.35 * roamerSimplex2D(vRoamerWorldPos.xz * 7.5);
-               float gSunUp = smoothstep(-0.02, 0.14, uSunDir.y) * (1.0 - uNightFactor * 0.90) * (1.0 - roamerCS * 0.75);
+               float gSunUp = smoothstep(-0.02, 0.14, uSunDir.y) * (1.0 - uNightFactor * 0.90) * roamerMtnSunVis * (1.0 - roamerCS * 0.75);
                vec3 gSunLin = pow(max(uSunColor, vec3(1e-4)), vec3(2.2));
                outgoingLight += diffuseColor.rgb * gSunLin * (0.08 + 0.24 * gGraze) * gSpark * gDryMask * gSunUp;
              }
@@ -641,19 +952,19 @@ export async function initRoamerSky({
 
             const fragMtnLift = mountain
                 ? `// Cool Himalayan sky-dome shadow fill + subtle warm valley bounce + crisp snow shadow radiance
-           vec3 mtnZenLin = pow(max(mix(uSkyMid, uSkyZenith, 0.55), vec3(1e-4)), vec3(2.2));
-           vec3 mtnSunLin = pow(max(uSunColor, vec3(1e-4)), vec3(2.2));
+           vec3 mtnZenLin = uSkyMtnZenLin;
+           vec3 mtnSunLin = uSunLin;
            float mtnSkyUp = clamp(mtnWn.y * 0.5 + 0.5, 0.0, 1.0);
            float mtnSunFace = clamp(dot(mtnWn, normalize(uSunDir)), 0.0, 1.0);
            float mtnDayVis = 1.0 - uNightFactor * 0.88;
            outgoingLight += diffuseColor.rgb * (
-             mtnZenLin * (0.055 + 0.095 * mtnSkyUp) * mtnDayVis
+             mtnZenLin * (0.055 + 0.095 * mtnSkyUp) * roamerCanyonAO * mtnDayVis
              + vec3(0.10, 0.08, 0.045) * (1.0 - smoothstep(10.0, 115.0, mtnAlt)) * (1.0 - mtnSkyUp) * mtnDayVis
            );
            // Luminous snow scattering (cerulean-blue ambient in shaded couloirs + bright crisp sunlit snow crests)
            if (mtnSnowMask > 0.02) {
-             vec3 snowShad = mtnZenLin * vec3(0.28, 0.34, 0.44) * mtnDayVis;
-             vec3 snowLit  = mtnSunLin * 0.42 * mtnSunFace * (1.0 - roamerCS * 0.78) * smoothstep(-0.02, 0.14, uSunDir.y) * mtnDayVis;
+             vec3 snowShad = mtnZenLin * vec3(0.28, 0.34, 0.44) * roamerCanyonAO * mtnDayVis;
+             vec3 snowLit  = mtnSunLin * 0.48 * mtnSunFace * roamerMtnSunVis * (1.0 - roamerCS * 0.78) * smoothstep(-0.02, 0.14, uSunDir.y) * mtnDayVis;
              outgoingLight += (snowShad + snowLit) * mtnSnowMask;
            }`
                 : '';
@@ -662,22 +973,22 @@ export async function initRoamerSky({
                 ? `vec3 roamerToCam = vRoamerWorldPos - cameraPosition;
            float roamerDist = length(roamerToCam);
            // Altitude-aware Rayleigh valley mist (thicker in river gorge, crisper on towering Himalayan ridges)
-           float roamerAltThin = mix(1.0, 0.56, smoothstep(32.0, 260.0, vRoamerWorldPos.y));
+           float roamerAltThin = mix(1.0, 0.62, smoothstep(35.0, 390.0, vRoamerWorldPos.y));
            float roamerHazeT = smoothstep(uAerialStart, uAerialEnd, roamerDist) * roamerAltThin;
            vec2 roamerDirH = normalize(roamerToCam.xz + vec2(1e-4));
            vec2 roamerSunH = normalize(uSunDir.xz + vec2(1e-4));
            float roamerSunAlign = max(dot(roamerDirH, roamerSunH), 0.0);
-           float roamerRidgeH = smoothstep(28.0, 165.0, vRoamerWorldPos.y);
+           float roamerRidgeH = smoothstep(45.0, 310.0, vRoamerWorldPos.y);
            vec3 roamerAlpen = mix(uSunColor, uSkyHorizonWarm, 0.55) * roamerRidgeH * uSunsetFactor
-             * (1.0 - uNightFactor * 0.92) * (1.0 - roamerCS * 0.7) * uAlpenglowAmp * 0.34;
+             * (1.0 - uNightFactor * 0.92) * roamerMtnSunVis * (1.0 - roamerCS * 0.7) * uAlpenglowAmp * 0.42;
            outgoingLight += diffuseColor.rgb * roamerAlpen;
            vec3 roamerHazeSrgb = mix(
              mix(uSkyHorizon, uSkyMid, 0.24),
              uSkyHorizonWarm,
              clamp(pow(max(roamerSunAlign, 1e-4), 1.8) * (0.35 + 0.55 * uSunsetFactor) + uSunsetFactor * 0.20, 0.0, 1.0)
            );
-           vec3 roamerHazeLin = pow(max(roamerHazeSrgb, vec3(1e-4)), vec3(2.2));
-           outgoingLight = mix(outgoingLight, roamerHazeLin, clamp(roamerHazeT * mix(0.62, 0.82, uSunsetFactor), 0.0, 0.86));`
+           vec3 roamerHazeLin = pow(max(roamerHazeSrgb, vec3(1e-4)), vec3(2.2)) * mix(1.0, 1.38, step(0.5, uLinearHDR));
+           outgoingLight = mix(outgoingLight, roamerHazeLin, clamp(roamerHazeT * mix(0.42, 0.68, uSunsetFactor), 0.0, 0.72));`
                 : '';
 
             shader.fragmentShader = shader.fragmentShader
@@ -693,27 +1004,153 @@ export async function initRoamerSky({
            uniform float uCloudCover;
            uniform float uCloudShadowStrength;
            uniform vec3  uCloudShadowTint;
+           uniform float uLinearHDR;
+           uniform float uFrameIndex;
+           uniform sampler2D uValleyShadowTex;
+           uniform vec4  uValleyShadowBounds;
+           uniform float uValleyShadowEnabled;
            ${fragSharedSkyUniforms}
            ${fragWorldNormDecl}
            ${fragFoliageUniforms}
            ${fragAerialUniforms}
            ${fragWetUniforms}
+           ${fragHeroBarkUniforms}
            ${fragMtnUniforms}
            ${cloudShadowChunk}`
                 )
                 .replace(
-                    '#include <opaque_fragment>',
-                    `float roamerCS = roamerCloudShadow(
+                    '#include <lights_fragment_end>',
+                    `#include <lights_fragment_end>
+           float roamerCS = roamerCloudShadow(
              vRoamerWorldPos, uSunDir, uCloudAltLow, uTime, uWindDir, uCloudScale, uCloudCover
            );
            float roamerShadVis = clamp(uCloudShadowStrength * 1.15, 0.0, 0.95);
-           outgoingLight *= mix(vec3(1.0), uCloudShadowTint, roamerCS * roamerShadVis);
+           float roamerMtnSunVis = 1.0;
+           float roamerCanyonAO = 1.0;
+           if (uValleyShadowEnabled > 0.5) {
+             vec2 vShadUv = (vRoamerWorldPos.xz - uValleyShadowBounds.xy) * uValleyShadowBounds.zw;
+             if (vShadUv.x >= 0.0 && vShadUv.x <= 1.0 && vShadUv.y >= 0.0 && vShadUv.y <= 1.0) {
+               vec2 vShad = texture2D(uValleyShadowTex, vShadUv).rg;
+               roamerMtnSunVis = mix(0.08, 1.0, vShad.r);
+               roamerCanyonAO  = vShad.g;
+             }
+           }
+           float roamerDirectMul = roamerMtnSunVis * (1.0 - roamerCS * roamerShadVis);
+           reflectedLight.directDiffuse *= roamerDirectMul;
+           reflectedLight.directSpecular *= roamerDirectMul;
+           ${heroBark ? 'reflectedLight.directDiffuse *= barkPomShad; reflectedLight.directSpecular *= barkPomShad;' : ''}
+           reflectedLight.indirectDiffuse *= mix(1.0, roamerCanyonAO, 0.72);
+           reflectedLight.indirectSpecular *= mix(0.55, 1.0, roamerCanyonAO);`
+                )
+                .replace(
+                    '#include <opaque_fragment>',
+                    `
            ${fragFoliageSss}
            ${fragWetShoreCode}
            ${fragMtnLift}
            ${fragAerialMix}
            #include <opaque_fragment>`
                 );
+
+            // Slice 5: Upgrade PCFSoftShadowMap to 12-Tap Spatiotemporal Vogel-Disk PCSS (contact-hardening soft shadows!)
+            if (ultraHDR && shader.fragmentShader.includes('#include <shadowmap_pars_fragment>')) {
+                const baseShadowChunk = THREE.ShaderChunk.shadowmap_pars_fragment;
+                const pcfTag = '#elif defined( SHADOWMAP_TYPE_PCF_SOFT )';
+                const vsmTag = '#elif defined( SHADOWMAP_TYPE_VSM )';
+                const iStart = baseShadowChunk.indexOf(pcfTag);
+                const iEnd = iStart >= 0 ? baseShadowChunk.indexOf(vsmTag, iStart) : -1;
+                if (iStart >= 0 && iEnd > iStart) {
+                    const pcssBlock = `${pcfTag}
+          vec2 texelSize = vec2( 1.0 ) / shadowMapSize;
+          float pcssAng = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + 0.61803398875 * mod(uFrameIndex, 64.0)) * 6.2831853;
+          float pcssSin = sin(pcssAng), pcssCos = cos(pcssAng);
+          mat2 pcssRot = mat2(pcssCos, -pcssSin, pcssSin, pcssCos);
+          vec2 pcssBaseRad = texelSize * max(shadowRadius, 1.0) * 1.45;
+          float bSum = 0.0;
+          float bCnt = 0.0;
+          for (int bi = 0; bi < 4; bi++) {
+            float bf = (float(bi) + 0.5) * 0.25;
+            float ba = float(bi) * 2.39996323;
+            vec2 bOff = pcssRot * (vec2(cos(ba), sin(ba)) * sqrt(bf)) * (pcssBaseRad * 2.5);
+            float bd = unpackRGBAToDepth(texture2D(shadowMap, shadowCoord.xy + bOff));
+            if (bd < shadowCoord.z - 0.0004) {
+              bSum += bd;
+              bCnt += 1.0;
+            }
+          }
+          float penumbra = (bCnt > 0.5) ? clamp((shadowCoord.z - (bSum / bCnt)) * 38.0, 0.36, 2.75) : 0.55;
+          vec2 pRad = pcssBaseRad * penumbra;
+          float sSum = 0.0;
+          for (int si = 0; si < 12; si++) {
+            float sf = (float(si) + 0.5) * (1.0 / 12.0);
+            float sa = float(si) * 2.39996323;
+            vec2 sOff = pcssRot * (vec2(cos(sa), sin(sa)) * sqrt(sf)) * pRad;
+            sSum += texture2DCompare(shadowMap, shadowCoord.xy + sOff, shadowCoord.z);
+          }
+          shadow = sSum * (1.0 / 12.0);
+`;
+                    const patchedShadowChunk = baseShadowChunk.slice(0, iStart) + pcssBlock + baseShadowChunk.slice(iEnd);
+                    shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', patchedShadowChunk);
+                }
+            }
+            if (wetShore) {
+                shader.fragmentShader = shader.fragmentShader
+                    .replace('#include <map_fragment>', `#include <map_fragment>\n           ${fragWetPbrPrep}`)
+                    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n           ${fragWetRough}`)
+                    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n           ${fragWetGravelNorm}`);
+            }
+
+            if (heroBark) {
+                // Foreground Poplar Steep POM (6 linear steps + 3-step micro self-shadowing within 16m!)
+                const pomBlock = `
+           vec2 pomUv = vMapUv;
+           float barkPomShad = 1.0;
+           float pomDist = length(cameraPosition - vRoamerWorldPos);
+           if (pomDist < 16.0) {
+             vec3 pN = normalize(vRoamerWorldNormal);
+             vec3 pV = normalize(cameraPosition - vRoamerWorldPos);
+             vec3 dp1 = dFdx(vRoamerWorldPos);
+             vec3 dp2 = dFdy(vRoamerWorldPos);
+             vec2 duv1 = dFdx(vMapUv);
+             vec2 duv2 = dFdy(vMapUv);
+             vec3 dp2perp = cross(dp2, pN);
+             vec3 dp1perp = cross(pN, dp1);
+             vec3 pT = dp2perp * duv1.x + dp1perp * duv2.x;
+             vec3 pB = dp2perp * duv1.y + dp1perp * duv2.y;
+             float invMax = inversesqrt(max(dot(pT, pT), dot(pB, pB)) + 1e-8);
+             mat3 tbn = mat3(pT * invMax, pB * invMax, pN);
+             vec3 vTan = normalize(vec3(dot(pV, tbn[0]), dot(pV, tbn[1]), max(dot(pV, tbn[2]), 0.25)));
+             float pomFade = 1.0 - smoothstep(9.0, 16.0, pomDist);
+             vec2 deltaUv = (vTan.xy / vTan.z) * (uBarkPomScale * pomFade) * (1.0 / 6.0);
+             float layerH = 1.0;
+             vec2 curUv = vMapUv;
+             float curH = texture2D(uBarkHeightMap, curUv).r;
+             for (int pi = 0; pi < 6; pi++) {
+               if (layerH <= curH) break;
+               curUv -= deltaUv;
+               curH = texture2D(uBarkHeightMap, curUv).r;
+               layerH -= (1.0 / 6.0);
+             }
+             pomUv = curUv;
+             // 3-step self-shadowing across deep corky poplar bark ridges
+             vec3 lDirW = normalize(uSunDir);
+             vec3 lTan = vec3(dot(lDirW, tbn[0]), dot(lDirW, tbn[1]), max(dot(lDirW, tbn[2]), 0.18));
+             vec2 sStep = (lTan.xy / lTan.z) * (uBarkPomScale * 0.72 * pomFade) * 0.333;
+             float occ = 0.0;
+             for (int si = 1; si <= 3; si++) {
+               float sh = texture2D(uBarkHeightMap, pomUv + sStep * float(si)).r;
+               occ = max(occ, (sh - curH - float(si) * 0.16) * 2.2);
+             }
+             barkPomShad = clamp(1.0 - occ * pomFade * 0.65, 0.38, 1.0);
+           }`;
+                const pomMapChunk   = THREE.ShaderChunk.map_fragment.replace(/vMapUv/g, 'pomUv');
+                const pomRoughChunk = THREE.ShaderChunk.roughnessmap_fragment.replace(/vRoughnessMapUv/g, 'pomUv');
+                const pomNormChunk  = THREE.ShaderChunk.normal_fragment_maps.replace(/vNormalMapUv/g, 'pomUv');
+                shader.fragmentShader = shader.fragmentShader
+                    .replace('#include <map_fragment>', `${pomBlock}\n${pomMapChunk}`)
+                    .replace('#include <roughnessmap_fragment>', pomRoughChunk)
+                    .replace('#include <normal_fragment_maps>', pomNormChunk);
+            }
 
             if (foliage) {
                 // Preserve outward spherical bent normals on DoubleSide foliage cards (fixes pitch-black backface split)
@@ -748,7 +1185,9 @@ export async function initRoamerSky({
            float mtnDistFade = 1.0 - smoothstep(180.0, 1280.0, mtnCamDist);
 
            // 3-scale true world-space triplanar fractured Himalayan gneiss, tilted strata & micro-scree
-           vec3 mtnTw = pow(abs(mtnWn), vec3(4.0));
+           vec3 mtnAbsN = abs(mtnWn);
+           vec3 mtnAbsN2 = mtnAbsN * mtnAbsN;
+           vec3 mtnTw = mtnAbsN2 * mtnAbsN2;
            mtnTw /= max(mtnTw.x + mtnTw.y + mtnTw.z, 1e-4);
 
            // Macro scale (~105m tectonic strata & broad scrub belts)
@@ -771,49 +1210,83 @@ export async function initRoamerSky({
            );
 
            // 1) Fractured Himalayan granite, weathered slate & warm sunlit quartzite strata
-           vec3 mtnCliffSlate = vec3(0.145, 0.148, 0.152);
-           vec3 mtnCliffGran  = vec3(0.285, 0.268, 0.242);
-           vec3 mtnCliffOchre = vec3(0.395, 0.312, 0.215);
+           vec3 mtnCliffSlate = vec3(0.155, 0.160, 0.166);
+           vec3 mtnCliffGran  = vec3(0.295, 0.278, 0.254);
+           vec3 mtnCliffOchre = vec3(0.375, 0.305, 0.222);
            float mtnStrataBand = smoothstep(0.24, 0.78, mtnMacro.b * 0.58 + mtnMeso.b * 0.42);
            vec3 mtnCliff = mix(mtnCliffSlate, mtnCliffGran, mtnStrataBand);
-           mtnCliff = mix(mtnCliff, mtnCliffOchre, smoothstep(0.50, 0.86, mtnMeso.b * 0.6 + mtnFine.b * 0.4) * 0.62);
+           mtnCliff = mix(mtnCliff, mtnCliffOchre, smoothstep(0.50, 0.86, mtnMeso.b * 0.6 + mtnFine.b * 0.4) * 0.56);
 
-           // 2) Authentic Kullu autumn sun-baked ochre & straw-gold alpine grass slopes
-           vec3 mtnGrassWarm = vec3(0.365, 0.278, 0.165);
-           vec3 mtnGrassGold = vec3(0.495, 0.390, 0.238);
-           vec3 mtnGrassDry  = vec3(0.275, 0.228, 0.150);
+           // Dual-scale 2K photogrammetry cliff rock & alpine moss scans via triplanar projection
+           vec2 mtnCliffNormXY = vec2(0.0);
+           if (uMtnPbrEnabled > 0.5) {
+             vec3 cX1 = texture2D(uMtnCliffMap, vec2(vRoamerWorldPos.z * 0.014, vRoamerWorldPos.y * 0.018)).rgb;
+             vec3 cZ1 = texture2D(uMtnCliffMap, vec2(vRoamerWorldPos.x * 0.014, vRoamerWorldPos.y * 0.018)).rgb;
+             vec3 cY1 = texture2D(uMtnCliffMap, vRoamerWorldPos.xz * 0.013).rgb;
+             vec3 cX2 = texture2D(uMtnCliffMap, vec2(vRoamerWorldPos.z * 0.044 + 0.31, vRoamerWorldPos.y * 0.052)).rgb;
+             vec3 cZ2 = texture2D(uMtnCliffMap, vec2(vRoamerWorldPos.x * 0.044 + 0.31, vRoamerWorldPos.y * 0.052)).rgb;
+             vec3 cliffMacro = cX1 * mtnTw.x + cY1 * mtnTw.y + cZ1 * mtnTw.z;
+             vec3 cliffMeso  = cX2 * mtnTw.x + cY1 * mtnTw.y + cZ2 * mtnTw.z;
+             vec3 cliffScan  = mix(cliffMacro, cliffMeso, 0.42) * 0.78;
+             mtnCliff = mix(mtnCliff, cliffScan, 0.82);
+
+             vec2 cnX = (texture2D(uMtnCliffNorm, vec2(vRoamerWorldPos.z * 0.014, vRoamerWorldPos.y * 0.018)).rg * 2.0 - 1.0) * 0.65
+                      + (texture2D(uMtnCliffNorm, vec2(vRoamerWorldPos.z * 0.044 + 0.31, vRoamerWorldPos.y * 0.052)).rg * 2.0 - 1.0) * 0.55;
+             vec2 cnZ = (texture2D(uMtnCliffNorm, vec2(vRoamerWorldPos.x * 0.014, vRoamerWorldPos.y * 0.018)).rg * 2.0 - 1.0) * 0.65
+                      + (texture2D(uMtnCliffNorm, vec2(vRoamerWorldPos.x * 0.044 + 0.31, vRoamerWorldPos.y * 0.052)).rg * 2.0 - 1.0) * 0.55;
+             mtnCliffNormXY = cnX * mtnTw.x + cnZ * mtnTw.z;
+           }
+
+           // 2) Kullu mountain dry ochre-olive grass & dusty alpine soil (matches image_35a5bc)
+           vec3 mtnGrassWarm = vec3(0.315, 0.260, 0.175);
+           vec3 mtnGrassGold = vec3(0.415, 0.345, 0.225);
+           vec3 mtnGrassDry  = vec3(0.235, 0.218, 0.162);
            vec3 mtnGrass = mix(mtnGrassDry, mtnGrassWarm, smoothstep(0.18, 0.72, mtnMacro.a));
            mtnGrass = mix(mtnGrass, mtnGrassGold, smoothstep(0.42, 0.84, mtnMeso.a * 0.62 + mtnFine.a * 0.38) * 0.75);
+           if (uMtnPbrEnabled > 0.5) {
+             vec3 mossScan = texture2D(uMtnMossMap, vRoamerWorldPos.xz * 0.022).rgb;
+             mtnGrass = mix(mtnGrass, mossScan * vec3(0.68, 0.66, 0.44), 0.56);
+           }
 
-           // 3) Deep Himalayan deodar-olive & autumn shrub patches clinging to moist ravines & foothills
-           vec3 mtnScrubDeep = vec3(0.062, 0.092, 0.052);
-           vec3 mtnScrubAut  = vec3(0.195, 0.158, 0.078);
-           vec3 mtnScrub = mix(mtnScrubDeep, mtnScrubAut, smoothstep(0.44, 0.84, mtnMeso.a));
+           // 3) Multi-scale scattered Himalayan pine/deodar canopy stipple across folded slopes & gullies (image_35a5bc)
+           vec2 mtnCanopyUv = vRoamerWorldPos.xz * 0.048 + vec2(vRoamerWorldPos.y * 0.012, -vRoamerWorldPos.y * 0.009);
+           float mtnGroveN  = texture2D(uMtnDetailTex, vRoamerWorldPos.xz * 0.012 + vec2(0.17, 0.43)).a;
+           float mtnCrownN  = texture2D(uMtnDetailTex, mtnCanopyUv).a;
+           float mtnSpeckN  = texture2D(uMtnDetailTex, vRoamerWorldPos.xz * 0.155).a;
+           // Directional micro-shadow offset behind tree-crown clumps adds rich peppered forest relief
+           float mtnCrownSh = texture2D(uMtnDetailTex, mtnCanopyUv - normalize(uSunDir.xz + vec2(1e-4)) * 0.14).a;
+           float mtnPineLit = clamp(0.68 + (mtnCrownN - mtnCrownSh) * 1.45, 0.34, 1.24);
+           vec3 mtnPineDeep = vec3(0.044, 0.076, 0.042);
+           vec3 mtnPineSage = vec3(0.108, 0.148, 0.078);
+           vec3 mtnPineAut  = vec3(0.185, 0.152, 0.078);
+           vec3 mtnScrub = mix(mtnPineDeep, mtnPineSage, smoothstep(0.30, 0.78, mtnSpeckN));
+           mtnScrub = mix(mtnScrub, mtnPineAut, smoothstep(0.66, 0.90, mtnMeso.a) * (1.0 - smoothstep(45.0, 190.0, mtnAlt)) * 0.55);
+           mtnScrub *= mtnPineLit;
 
            // 4) Pale dusty talus / scree chutes & alluvial fans collecting below cliffs
-           vec3 mtnScreeCol = vec3(0.335, 0.305, 0.260) * (0.78 + 0.42 * mtnFine.b);
+           vec3 mtnScreeCol = vec3(0.320, 0.295, 0.258) * (0.78 + 0.42 * mtnFine.b);
 
-           float mtnRockMask  = smoothstep(0.26, 0.56, mtnSlope + (mtnMacro.b - 0.5) * 0.22 + (mtnMeso.b - 0.5) * 0.16 - mtnScree * 0.18);
-           float mtnGullyWood = smoothstep(0.16, 0.62, mtnGully) * (1.0 - smoothstep(62.0, 142.0, mtnAlt));
-           float mtnFootScrub = (1.0 - smoothstep(10.0, 96.0, mtnAlt))
-             * smoothstep(0.38, 0.74, mtnMacro.a * 0.54 + mtnMeso.a * 0.46)
-             * (1.0 - smoothstep(0.34, 0.60, mtnSlope));
-           float mtnScrubMask = clamp(max(mtnGullyWood * 0.82, mtnFootScrub * 0.85), 0.0, 0.88);
-           float mtnScreeMask = smoothstep(0.14, 0.58, mtnScree) * (1.0 - smoothstep(0.40, 0.68, mtnSlope));
+           float mtnRockMask  = smoothstep(0.20, 0.50, mtnSlope + (mtnMacro.b - 0.5) * 0.26 + (mtnMeso.b - 0.5) * 0.18 - mtnScree * 0.16);
+           float mtnTreeLine  = 1.0 - smoothstep(260.0, 410.0, mtnAlt);
+           float mtnGullyWood = smoothstep(0.14, 0.54, mtnGully) * mtnTreeLine * smoothstep(0.24, 0.68, mtnCrownN * 0.65 + mtnSpeckN * 0.35);
+           float mtnSlopePine = mtnTreeLine * (1.0 - smoothstep(0.30, 0.56, mtnSlope))
+             * smoothstep(0.32, 0.72, mtnGroveN * 0.44 + mtnCrownN * 0.34 + mtnSpeckN * 0.22);
+           float mtnScrubMask = clamp(max(mtnGullyWood * 0.90, mtnSlopePine * 0.86), 0.0, 0.92);
+           float mtnScreeMask = smoothstep(0.16, 0.58, mtnScree) * (1.0 - smoothstep(0.42, 0.70, mtnSlope));
 
            vec3 mtnCol = mix(mtnGrass, mtnScreeCol, mtnScreeMask * 0.78);
-           mtnCol = mix(mtnCol, mtnScrub, mtnScrubMask);
-           mtnCol = mix(mtnCol, mtnCliff, mtnRockMask);
+           mtnCol = mix(mtnCol, mtnCliff, mtnRockMask * 0.88);
+           mtnCol = mix(mtnCol, mtnScrub, mtnScrubMask * (1.0 - mtnRockMask * 0.55));
 
            // Crisp glacial snow-filled couloirs & wind-scoured exposed dark rock ribs on high Himalayan peaks
-           float mtnSnowLine = uMtnSnowAlt + (mtnMacro.b - 0.5) * 34.0 - mtnGully * 42.0;
-           float mtnSnowAltF = smoothstep(mtnSnowLine, mtnSnowLine + 58.0, mtnAlt);
+           float mtnSnowLine = uMtnSnowAlt + (mtnMacro.b - 0.5) * 44.0 - mtnGully * 52.0;
+           float mtnSnowAltF = smoothstep(mtnSnowLine, mtnSnowLine + 76.0, mtnAlt);
            float mtnSnowHold = (1.0 - smoothstep(0.36, 0.66, mtnSlope - mtnGully * 0.18)) * smoothstep(0.24, 0.62, mtnMeso.b + mtnGully * 0.35);
            float mtnSnowMask = clamp(mtnSnowAltF * mtnSnowHold, 0.0, 1.0);
            mtnCol = mix(mtnCol, vec3(0.84, 0.88, 0.94), mtnSnowMask * 0.92);
 
            // Sculptural ravine cavity AO + crisp rock fissure micro-contrast (never crushes slopes to black)
-           mtnCol *= mix(0.62, 1.08, mtnCavAO) * (0.82 + 0.34 * mtnFine.b);
+           mtnCol *= mix(0.46, 1.08, mtnCavAO) * (0.80 + 0.34 * mtnFine.b);
            diffuseColor.rgb = mtnCol;`
                     )
                     .replace(
@@ -832,7 +1305,9 @@ export async function initRoamerSky({
            vec3 pX = vec3(0.0, sX.y, sX.x);
            vec3 pZ = vec3(sZ.x, sZ.y, 0.0);
            vec3 pY = vec3(sY.x, 0.0, sY.y);
-           vec3 mtnPert = (pX * mtnTw.x + pY * mtnTw.y + pZ * mtnTw.z) * mix(0.34, 0.92, mtnRockMask) * mix(1.0, 0.38, mtnSnowMask) * uMtnDetailGain;
+           vec3 mtnPert = (pX * mtnTw.x + pY * mtnTw.y + pZ * mtnTw.z) * mix(0.34, 0.92, mtnRockMask);
+           mtnPert += vec3(mtnCliffNormXY.x, mtnCliffNormXY.y, mtnCliffNormXY.x) * (0.78 * (0.25 + 0.75 * mtnRockMask) * uMtnPbrEnabled);
+           mtnPert *= mix(1.0, 0.38, mtnSnowMask) * uMtnDetailGain;
            mtnPert -= mtnWn * dot(mtnPert, mtnWn);
            vec3 mtnFinalWn = normalize(mtnWn + mtnPert);
            normal = normalize((viewMatrix * vec4(mtnFinalWn, 0.0)).xyz);`
@@ -845,8 +1320,28 @@ export async function initRoamerSky({
     // 4. Single-Pass iGPU Ultra-Realistic Beas River Shader (Mipmapped Dual-Phase Flow Normals, Analytical Valley Reflection, Depth Refraction & Caustics)
     function upgradeRiverMaterial(riverObj, boulderList = [], fogDensity = 0.00175) {
         if (!riverObj?.mesh) return null;
-        const { tex: riverDataTex, zBounds: riverZBounds } = bakeRiverDataTexture(boulderList);
         const waterNormTex = createWaterNormalTexture();
+
+        // Slice 2: True Oblique-Clipped Planar Reflection + DepthTexture Beer-Lambert Refraction
+        if (ultraHDR && hdrComposer && renderer) {
+            opticalRiver = createOpticalBeasRiver({
+                renderer,
+                scene,
+                riverObj,
+                waterNormTex,
+                boulderList,
+                cloudUniforms: cloudFieldUniforms,
+                valleyShadowUniforms,
+                cloudShadowChunk,
+                waterY: -0.35,
+                width: window.innerWidth,
+                height: window.innerHeight,
+                pixelRatio: renderer.getPixelRatio(),
+            });
+            riverObj.mesh.layers.set(1); // Rendered in Pass 4 after opaqueRT Color+Depth copy
+            return opticalRiver.material;
+        }
+        const { tex: riverDataTex, zBounds: riverZBounds } = bakeRiverDataTexture(boulderList);
 
         const sharedKeys = [
             'uTime', 'uSunDir', 'uWindDir', 'uWindOffset',
@@ -854,13 +1349,17 @@ export async function initRoamerSky({
             'uCloudNoiseTex', 'uCloudSeed', 'uCloudShape', 'uCloudDynamics',
             'uSkyZenith', 'uSkyMid', 'uSkyHorizon', 'uSkyHorizonWarm',
             'uSunColor', 'uCloudLit', 'uCloudUnderlit', 'uCloudShadow', 'uCloudRimColor',
-            'uSunsetFactor', 'uNightFactor', 'uMoonDir',
+            'uSunsetFactor', 'uNightFactor', 'uMoonDir', 'uLinearHDR',
+            'uCloudPre0', 'uCloudPre1', 'uCloudPre2', 'uCloudPreM2',
         ];
         const riverUniforms = {
             uRiverDataTex: { value: riverDataTex },
             uWaterNormTex: { value: waterNormTex },
             uRiverZBounds: { value: riverZBounds },
             uFogDensity: { value: fogDensity },
+            uValleyShadowTex: valleyShadowUniforms.uValleyShadowTex,
+            uValleyShadowBounds: valleyShadowUniforms.uValleyShadowBounds,
+            uValleyShadowEnabled: valleyShadowUniforms.uValleyShadowEnabled,
         };
         for (const k of sharedKeys) {
             if (cloudFieldUniforms[k]) riverUniforms[k] = cloudFieldUniforms[k];
@@ -917,10 +1416,14 @@ export async function initRoamerSky({
                 uniform float uSunsetFactor;
                 uniform float uNightFactor;
                 uniform vec3  uMoonDir;
+                uniform float uLinearHDR;
                 uniform float uFogDensity;
                 uniform sampler2D uRiverDataTex;
                 uniform sampler2D uWaterNormTex;
                 uniform vec2  uRiverZBounds;
+                uniform sampler2D uValleyShadowTex;
+                uniform vec4  uValleyShadowBounds;
+                uniform float uValleyShadowEnabled;
                 varying vec3  vWorldPos;
 
                 ${cloudShadowChunk}
@@ -987,7 +1490,14 @@ export async function initRoamerSky({
                     // 1:1 slanted overhead cloud shadows sweeping across the river
                     float cShadow = roamerCloudShadow(vWorldPos, sun, uCloudAltLow, uTime, uWindDir, uCloudScale, uCloudCover);
                     float shadAmp = clamp(uCloudShadowStrength * 1.15, 0.0, 0.85) * (1.0 - uNightFactor * 0.85);
-                    float directVis = 1.0 - cShadow * shadAmp;
+                    float mtnSunVis = 1.0;
+                    if (uValleyShadowEnabled > 0.5) {
+                        vec2 vShadUv = (vWorldPos.xz - uValleyShadowBounds.xy) * uValleyShadowBounds.zw;
+                        if (vShadUv.x >= 0.0 && vShadUv.x <= 1.0 && vShadUv.y >= 0.0 && vShadUv.y <= 1.0) {
+                            mtnSunVis = texture2D(uValleyShadowTex, vShadUv).r;
+                        }
+                    }
+                    float directVis = mtnSunVis * (1.0 - cShadow * shadAmp);
 
                     // Live SkySpectrum + overhead volumetric cloud reflection
                     vec2 rH = normalize(R.xz + vec2(1e-5));
@@ -1095,6 +1605,13 @@ export async function initRoamerSky({
                     float fogF = 1.0 - exp(-(fd * fd));
                     waterCol = mix(waterCol, fogCol, clamp(fogF, 0.0, 1.0));
 
+                    if (uLinearHDR > 0.5) {
+                        waterCol = pow(max(waterCol, vec3(0.0)), vec3(2.2)) * mix(1.32, 1.15, uSunsetFactor);
+                        // Physical HDR specular river sparkles bloom naturally under AgX
+                        vec3 glintLin = pow(max(glintCol, vec3(0.0)), vec3(2.2));
+                        waterCol += glintLin * (tightGlint * 1.85 + broadPath * 0.45) * sunUp * directVis * (1.0 - clamp(fogF, 0.0, 1.0));
+                    }
+
                     gl_FragColor = vec4(waterCol, 1.0);
                 }
             `,
@@ -1117,7 +1634,7 @@ export async function initRoamerSky({
     function createRiverMist(targetScene, fogDensity = 0.00175) {
         const sharedKeys = [
             'uTime', 'uSunDir', 'uWindDir', 'uSkyHorizon', 'uSkyHorizonWarm',
-            'uSunColor', 'uSunsetFactor', 'uNightFactor',
+            'uSunColor', 'uSunsetFactor', 'uNightFactor', 'uLinearHDR',
         ];
         const mistUniforms = { uFogDensity: { value: fogDensity } };
         for (const k of sharedKeys) {
@@ -1165,6 +1682,7 @@ export async function initRoamerSky({
                 uniform float uSunsetFactor;
                 uniform float uNightFactor;
                 uniform float uFogDensity;
+                uniform float uLinearHDR;
                 varying vec2  vUv;
                 varying vec3  vWorldPos;
                 varying float vSeed;
@@ -1188,11 +1706,14 @@ export async function initRoamerSky({
                     baseCol += uSunColor * fwdScat * (0.28 + 0.55 * uSunsetFactor);
                     baseCol = mix(baseCol, vec3(0.14, 0.19, 0.29), uNightFactor * 0.85);
 
+                    if (uLinearHDR > 0.5) {
+                        baseCol = pow(max(baseCol, vec3(0.0)), vec3(2.2)) * mix(1.38, 1.25, uSunsetFactor);
+                    }
                     float dist = length(cameraPosition - vWorldPos);
                     float nearFade = smoothstep(6.0, 22.0, dist);
                     float fd = dist * uFogDensity;
                     float farFade = exp(-(fd * fd) * 0.55);
-                    float alpha = clamp(mask * nearFade * farFade * mix(0.17, 0.24, uSunsetFactor), 0.0, 0.26);
+                    float alpha = clamp(mask * nearFade * farFade * mix(0.055, 0.15, uSunsetFactor), 0.0, 0.16);
                     if (alpha < 0.004) discard;
                     gl_FragColor = vec4(baseCol, alpha);
                 }
@@ -1207,6 +1728,7 @@ export async function initRoamerSky({
         const inst = new THREE.InstancedMesh(mistGeo, mistMat, count);
         inst.frustumCulled = false;
         inst.renderOrder = 5;
+        if (ultraHDR) inst.layers.set(1); // Rendered cleanly over Optical Beas River
         inst.userData.skipClay = true;
 
         const dummy = new THREE.Object3D();
@@ -1243,10 +1765,60 @@ export async function initRoamerSky({
         });
     }
 
+    // Load real 2K photogrammetry PBR scans asynchronously & hot-swap onto tagged scene materials
+    if (ultraHDR && renderer) {
+        const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        loadHimalayanPBRPack(maxAniso).then((pack) => {
+            const count = applyHimalayanPBRPack(scene, pack);
+            if (pack.river_gravel?.map) sharedRiverGravelMap.value = pack.river_gravel.map;
+            if (pack.river_gravel?.normalMap) sharedRiverGravelNorm.value = pack.river_gravel.normalMap;
+            if (pack.cliff_rock?.map && pack.cliff_rock?.normalMap) {
+                sharedMtnCliffMap.value = pack.cliff_rock.map;
+                sharedMtnCliffNorm.value = pack.cliff_rock.normalMap;
+                if (pack.moss_pad?.map) sharedMtnMossMap.value = pack.moss_pad.map;
+                sharedMtnPbrEnabled.value = 1.0;
+            }
+            console.info(`[UltraPBR] Applied 2K scanned PBR textures to ${count} materials + Beas gravel + Kullu mountains.`);
+        }).catch((err) => console.warn('[UltraPBR] Fallback to procedural textures:', err));
+
+        let loadedDemSampler = null;
+        let loadedGlbForestMeshes = null;
+
+        if (valleyGroup && forestRefs) {
+            upgradeFarForestWithGLBs(valleyGroup, forestRefs, patchMaterial, maxAniso).then(({ swapped, meshes }) => {
+                loadedGlbForestMeshes = meshes;
+                if (loadedDemSampler) reseatForestMeshesOnDEM(loadedGlbForestMeshes, loadedDemSampler);
+                console.info(`[UltraGLB] Swapped ${swapped}/3 Kullu forest species with instanced Blender .glb models.`);
+            });
+        }
+
+        if (valleyGroup && mountainMeshes) {
+            upgradeMountainsWithGLBs({
+                valleyGroup,
+                oldMountainMeshes: mountainMeshes,
+                patchMaterial,
+                maxAnisotropy: maxAniso,
+            }).then(({ loaded, dem }) => {
+                if (dem?.sampleDEM) {
+                    loadedDemSampler = dem.sampleDEM;
+                    if (valleyShadows && typeof sampleValleyY === 'function') {
+                        const hybridSampler = (x, z) => (isOnMountainZone(x, z) ? dem.sampleDEM(x, z) : sampleValleyY(x, z));
+                        valleyShadows.rebuildDEM(hybridSampler, cloudFieldUniforms.uSunDir.value);
+                    }
+                    if (loadedGlbForestMeshes) reseatForestMeshesOnDEM(loadedGlbForestMeshes, dem.sampleDEM);
+                }
+                console.info(`[UltraMtn] Loaded ${loaded}/3 eroded Himalayan massif .glb models${dem ? ' + re-baked Alpine shadow DEM' : ''}.`);
+            });
+        }
+    }
+
     return {
         domeMesh,
         uniforms: cloudFieldUniforms,
         skyController,
+        hdrComposer,
+        valleyShadows,
+        valleyFroxels,
         patchMaterial,
         upgradeRiverMaterial,
         createRiverMist,
@@ -1262,6 +1834,18 @@ export async function initRoamerSky({
             cloudFieldUniforms.uCloudAltHigh.value = cloudFieldUniforms.uCloudAltLow.value + 2400.0;
             skyController.update(deltaSec);
             updateCloudFieldUniforms(cloudFieldUniforms, elapsedSec, camera);
+            if (valleyLife) valleyLife.applyGust(elapsedSec, cloudFieldUniforms.uWindDir.value);
+            if (ultraHDR && sunDirLight) {
+                syncSunShadowFrustum();
+                shadowRefreshAccum += deltaSec;
+                if (lastShadowSun.dot(cloudFieldUniforms.uSunDir.value) < 0.99999 || shadowRefreshAccum >= 0.075) {
+                    pendingShadowRefresh = true;
+                    shadowRefreshAccum = 0;
+                    lastShadowSun.copy(cloudFieldUniforms.uSunDir.value);
+                }
+            }
+            if (valleyShadows) valleyShadows.update(cloudFieldUniforms.uSunDir.value);
+            if (valleyIBL) valleyIBL.update(deltaSec);
 
             const sf = cloudFieldUniforms.uSunsetFactor.value;
             const nf = cloudFieldUniforms.uNightFactor.value;
@@ -1284,9 +1868,41 @@ export async function initRoamerSky({
                     .convertSRGBToLinear();
                 bounceLight.intensity = (0.36 + sf * 0.34) * (1 - nf * 0.78);
             }
-            if (renderer) {
+            if (hdrComposer) {
+                hdrComposer.setExposureBias(1.0 + sf * 0.08 - nf * 0.06);
+            } else if (renderer) {
                 renderer.toneMappingExposure = 1.04 + sf * 0.08 - nf * 0.10;
             }
+        },
+        resize(width, height) {
+            if (!renderer) return;
+            const pr = renderer.getPixelRatio();
+            if (hdrComposer) hdrComposer.resize(width, height, pr);
+            if (opticalRiver) opticalRiver.resize(width, height, pr);
+            if (gtaoSSGI) gtaoSSGI.resize(width, height, pr);
+        },
+        resetTemporal() {
+            if (hdrComposer) hdrComposer.resetHistory();
+        },
+        toggleDof() {
+            if (!hdrComposer) return false;
+            const next = !hdrComposer.getDofEnabled();
+            hdrComposer.setDofEnabled(next);
+            return next;
+        },
+        render(dt) {
+            if (!hdrComposer || !renderer) return false;
+            const doShadows = pendingShadowRefresh;
+            pendingShadowRefresh = false;
+            hdrComposer.render(
+                scene,
+                camera,
+                dt,
+                cloudFieldUniforms.uSunsetFactor.value,
+                cloudFieldUniforms.uNightFactor.value,
+                { opticalRiver, froxels: valleyFroxels, gtaoSSGI, domeMesh, domeUniforms, refreshShadows: doShadows }
+            );
+            return true;
         },
     };
 }
