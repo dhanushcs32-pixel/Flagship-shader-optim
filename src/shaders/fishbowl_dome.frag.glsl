@@ -47,6 +47,7 @@ uniform vec3 uGroundBounce;
 uniform float uSunsetFactor;
 uniform float uNightFactor;
 uniform vec3 uMoonDir;
+uniform float uLinearHDR;
 
 const mat2 ROT_SCALED = mat2(1.616, 1.212, -1.212, 1.616);
 const mat2 ROT37      = mat2(0.7986355, -0.6018150, 0.6018150, 0.7986355);
@@ -306,8 +307,14 @@ void main() {
   float discCore = smoothstep(0.99968, 0.99988, sunDot) * discVis;
   float discHalo = smoothstep(0.99920, 0.99972, sunDot) * discVis;
   vec3 sunDiscCol = mix(uSunColor, vec3(1.0, 0.96, 0.86), discCore * 0.85) * (discHalo * 0.55 + discCore * 0.95);
-  skyCol += (uSunColor * mieGlow + sunDiscCol) * (1.0 - uNightFactor * 0.94);
-  skyCol = softShoulder(skyCol, mix(0.92, 0.86, uSunsetFactor));
+  if (uLinearHDR > 0.5) {
+    skyCol = pow(max(skyCol, vec3(0.0)), vec3(2.2)) * mix(1.42, 1.18, uSunsetFactor);
+    vec3 sunLin = pow(max(uSunColor, vec3(0.0)), vec3(2.2));
+    skyCol += sunLin * (mieGlow * 1.95 + discHalo * 3.2 + discCore * 14.0) * (1.0 - uNightFactor * 0.94);
+  } else {
+    skyCol += (uSunColor * mieGlow + sunDiscCol) * (1.0 - uNightFactor * 0.94);
+    skyCol = softShoulder(skyCol, mix(0.92, 0.86, uSunsetFactor));
+  }
 
   // Twinkling stars & crescent moon (drawn before clouds so opaque clouds occlude them)
   float moonVis = smoothstep(0.28, 0.72, max(uNightFactor, uSunsetFactor * 0.65)) * smoothstep(0.02, 0.14, moon.y);
@@ -318,12 +325,14 @@ void main() {
       float sh = hash21(starGrid);
       if (sh > 0.9935) {
         float twinkle = 0.65 + 0.35 * sin(uTime * (2.5 + fract(sh * 91.7) * 4.0) + sh * 62.0);
-        skyCol += vec3(0.85, 0.90, 1.0) * smoothstep(0.9935, 0.9995, sh) * twinkle * starVis * 0.9;
+        float starGain = (uLinearHDR > 0.5) ? 2.4 : 0.9;
+        skyCol += vec3(0.85, 0.90, 1.0) * smoothstep(0.9935, 0.9995, sh) * twinkle * starVis * starGain;
       }
     }
     if (moonVis > 0.01) {
       float mDot = dot(rd, moon);
-      skyCol += vec3(0.75, 0.82, 0.96) * pow(max(mDot, 0.0), 180.0) * 0.22 * moonVis;
+      float haloGain = (uLinearHDR > 0.5) ? 0.32 : 0.22;
+      skyCol += vec3(0.75, 0.82, 0.96) * pow(max(mDot, 0.0), 180.0) * haloGain * moonVis;
       if (mDot > 0.99965) {
         vec3 mRight = normalize(cross(vec3(0.0, 1.0, 0.0), moon));
         vec3 mUp = cross(moon, mRight);
@@ -332,7 +341,8 @@ void main() {
         if (r2 < 1.0) {
           float cut = length(mUv - vec2(0.42, 0.22));
           float cres = smoothstep(0.72, 0.86, cut) * smoothstep(1.0, 0.82, r2);
-          skyCol = mix(skyCol, vec3(0.98, 0.96, 0.90), cres * moonVis * 0.95);
+          vec3 moonRgb = (uLinearHDR > 0.5) ? vec3(2.2, 2.05, 1.85) : vec3(0.98, 0.96, 0.90);
+          skyCol = mix(skyCol, moonRgb, cres * moonVis * 0.95);
         }
       }
     }
@@ -410,6 +420,9 @@ void main() {
           clamp(uSunsetFactor * 1.2, 0.0, 1.0)
         );
         cirrCol = mix(cirrCol, vec3(0.08, 0.11, 0.18), uNightFactor * 0.88);
+        if (uLinearHDR > 0.5) {
+          cirrCol = pow(max(cirrCol, vec3(0.0)), vec3(2.2)) * mix(1.55, 1.45, uSunsetFactor);
+        }
         col = mix(col, cirrCol, cirrMask * cirrAmt * mix(0.34, 0.62, uSunsetFactor) * horizonFade);
       }
     }
@@ -429,6 +442,9 @@ void main() {
         vec3 altoSunset = mix(mix(uCloudShadow, skyMidCol, 0.35), mix(cloudUnderCol, cloudRimCol, 0.58), clamp(altoSunLit * 1.18 * sunCloudVis, 0.0, 1.0));
         vec3 altoCol = mix(altoDay, altoSunset, clamp(uSunsetFactor * 1.15, 0.0, 1.0));
         altoCol = mix(altoCol, vec3(0.07, 0.09, 0.16), uNightFactor * 0.88);
+        if (uLinearHDR > 0.5) {
+          altoCol = pow(max(altoCol, vec3(0.0)), vec3(2.2)) * mix(1.55, 1.45, uSunsetFactor);
+        }
         col = mix(col, altoCol, altoRipples * mix(0.42, 0.74, uSunsetFactor) * horizonFade);
       }
     }
@@ -683,13 +699,22 @@ void main() {
         vec3 cloudRgb = accumLight / max(1.0 - T, 1e-4);
         float thinEdgeTrans = smoothstep(0.05, 0.42, T) * (1.0 - smoothstep(0.62, 0.98, T));
         float sunPunch = sd20 * thinEdgeTrans * sunAbove * (1.0 - uNightFactor * 0.90);
-        cloudRgb += mix(vec3(1.0, 0.98, 0.94), cloudRimCol, uSunsetFactor) * sunPunch * 0.82;
-        cloudRgb = softShoulder(cloudRgb, mix(0.96, 0.88, uSunsetFactor));
+        if (uLinearHDR > 0.5) {
+          cloudRgb = pow(max(cloudRgb, vec3(0.0)), vec3(2.2)) * mix(1.72, 1.50, uSunsetFactor);
+          vec3 punchLin = pow(max(mix(vec3(1.0, 0.98, 0.94), cloudRimCol, uSunsetFactor), vec3(0.0)), vec3(2.2));
+          cloudRgb += punchLin * sunPunch * 2.8;
+        } else {
+          cloudRgb += mix(vec3(1.0, 0.98, 0.94), cloudRimCol, uSunsetFactor) * sunPunch * 0.82;
+          cloudRgb = softShoulder(cloudRgb, mix(0.96, 0.88, uSunsetFactor));
+        }
 
         float avgDist = weightedDist / max(weightSum, 1e-4);
         float distFade = 1.0 - smoothstep(42000.0, maxReach, avgDist);
         float aerialMix = clamp((1.0 - exp(-max(avgDist - 7000.0, 0.0) * mix(0.000024, 0.000044, hazeAmp))), 0.0, 0.68);
-        vec3 aerialCol = mix(horizDirCol, skyCol, 0.72);
+        vec3 horizTarget = (uLinearHDR > 0.5)
+          ? pow(max(horizDirCol, vec3(0.0)), vec3(2.2)) * mix(1.42, 1.18, uSunsetFactor)
+          : horizDirCol;
+        vec3 aerialCol = mix(horizTarget, skyCol, 0.72);
         cloudRgb = mix(cloudRgb, aerialCol, aerialMix);
 
         col = mix(col, cloudRgb, cloudAlpha * horizonFade * distFade);
