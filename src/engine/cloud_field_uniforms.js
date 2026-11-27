@@ -15,11 +15,16 @@ const sharedCloudNoiseTex = createCloudNoiseTexture(THREE, 256);
 const sharedCloudBase3D = createCloudBase3DTexture(THREE, 64);
 const sharedCloudDetail3D = createCloudDetail3DTexture(THREE, 64);
 
+const _smooth01 = (e0, e1, x) => {
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+const _pow22 = (v) => Math.pow(Math.max(v, 1e-4), 2.2);
+
 // Single shared uniform table referenced by the fishbowl dome, terrain,
 // roofs, and building materials so clouds and slanted shadows stay 1:1 locked.
-// Dynamic sunset spectrum colors will drive the palette uniforms in a later phase.
 export function createCloudFieldUniforms() {
-  return {
+  const u = {
     uTime:         { value: 0 },
     uCamPos:       { value: new THREE.Vector3() },
     uSunDir:       { value: new THREE.Vector3(0.55, 0.62, 0.56).normalize() },
@@ -69,7 +74,85 @@ export function createCloudFieldUniforms() {
     // Linear-space lighting tint & shadow color for terrain, roofs, facades, and trees
     uWorldLightTint:  { value: new THREE.Vector3(1.0, 1.0, 1.0) },
     uCloudShadowTint: { value: new THREE.Vector3(0.32, 0.38, 0.50) },
+    uLinearHDR:       { value: 0.0 },
+    uFrameIndex:      { value: 0.0 },
+    // CPU-precomputed per-frame cloud weather & linearized palette constants (exact, zero GPU uniform ALU)
+    uCloudPre0:       { value: new THREE.Vector4() }, // (uvScale, windOff.x, windOff.y, lowPresFade)
+    uCloudPre1:       { value: new THREE.Vector4() }, // (drift2.x, drift2.y, loBase, cumLowFlag)
+    uCloudPre2:       { value: new THREE.Vector4() }, // (strEdge0, strRamp, cumShift, lowPresActive)
+    uCloudPreM2:      { value: new THREE.Vector4() }, // column-major M2 = ROT37 * diag(0.50,0.78) * W
+    uSunLin:          { value: new THREE.Vector3(1, 1, 1) },
+    uSkyZenLin:       { value: new THREE.Vector3(0.2, 0.3, 0.6) },
+    uSkyHorizLin:     { value: new THREE.Vector3(0.5, 0.6, 0.8) },
+    uSkyMtnZenLin:    { value: new THREE.Vector3(0.2, 0.3, 0.6) },
+    uSkyRiverAmbLin:  { value: new THREE.Vector3(0.4, 0.5, 0.7) },
+    uSkyHorizWarmLin: { value: new THREE.Vector3(0.6, 0.7, 0.8) },
   };
+  syncCloudPrecompute(u);
+  return u;
+}
+
+export function syncCloudPrecompute(U) {
+  if (!U?.uCloudPre0) return;
+  const dyn = U.uCloudDynamics.value;
+  const sizeScale = dyn.x > 0.01 ? dyn.x : 1.0;
+  const lifeSpeed = dyn.y > 0.00001 ? dyn.y : 0.0006;
+  const t = U.uTime.value || 0;
+  const wd = U.uWindDir.value;
+  const wo = U.uWindOffset.value;
+  const hasWo = (wo.x * wo.x + wo.y * wo.y) > 1e-8;
+  const wOffX = (hasWo ? wo.x : wd.x * t) * 0.18;
+  const wOffY = (hasWo ? wo.y : wd.y * t) * 0.18;
+  const uvScale = (U.uCloudScale.value * 0.11) / sizeScale;
+
+  const wxRaw = wd.x + 1e-5, wyRaw = wd.y + 1e-5;
+  const wLen = Math.hypot(wxRaw, wyRaw) || 1.0;
+  const wx = wxRaw / wLen, wy = wyRaw / wLen;
+  const rc = 0.7986355, rs = 0.6018150;
+  const m00 =  rc * (0.50 * wx) + rs * (-0.78 * wy);
+  const m10 = -rs * (0.50 * wx) + rc * (-0.78 * wy);
+  const m01 =  rc * (0.50 * wy) + rs * ( 0.78 * wx);
+  const m11 = -rs * (0.50 * wy) + rc * ( 0.78 * wx);
+
+  const drift2X = wOffX * 0.05 - wOffY * 0.03 + lifeSpeed * t;
+  const drift2Y = wOffY * 0.05 + wOffX * 0.03 - lifeSpeed * t * 0.63;
+
+  const sh = U.uCloudShape.value;
+  const shapeLen = sh.x * sh.x + sh.y * sh.y + sh.z * sh.z + sh.w * sh.w;
+  const cumW = shapeLen > 0.001 ? sh.x : 0.82;
+  const strW = shapeLen > 0.001 ? sh.y : 0.35;
+  const lowPres = Math.max(0, Math.min(1, Math.max(cumW, strW)));
+  const lowPresFade = _smooth01(0.02, 0.25, lowPres);
+  const coverScale = Math.max(0, Math.min(1, U.uCloudCover.value * (0.45 + 0.55 * lowPres)));
+  const loBase = 0.62 + (0.15 - 0.62) * coverScale;
+  const strRatio = Math.max(0, Math.min(1, strW / Math.max(cumW + strW, 0.001)));
+  const strEdge0 = 0.56 * (1.0 - strRatio);
+  const strRamp = _smooth01(0.02, 0.18, strRatio);
+  const cumShift = (cumW - 0.58) * 0.35;
+  const cumLowFlag = cumW < 0.03 ? 1.0 : 0.0;
+
+  U.uCloudPre0.value.set(uvScale, wOffX, wOffY, lowPresFade);
+  U.uCloudPre1.value.set(drift2X, drift2Y, loBase, cumLowFlag);
+  U.uCloudPre2.value.set(strEdge0, strRamp, cumShift, lowPres > 0.02 ? 1.0 : 0.0);
+  U.uCloudPreM2.value.set(m00, m10, m01, m11);
+
+  const sun = U.uSunColor.value;
+  const mid = U.uSkyMid.value;
+  const zen = U.uSkyZenith.value;
+  const hor = U.uSkyHorizon.value;
+  const hw  = U.uSkyHorizonWarm.value;
+  const sf  = U.uSunsetFactor.value;
+  const setLinMix = (out, a, b, f) => out.set(
+    _pow22(a.x + (b.x - a.x) * f),
+    _pow22(a.y + (b.y - a.y) * f),
+    _pow22(a.z + (b.z - a.z) * f)
+  );
+  U.uSunLin.value.set(_pow22(sun.x), _pow22(sun.y), _pow22(sun.z));
+  setLinMix(U.uSkyZenLin.value, mid, zen, 0.52);
+  setLinMix(U.uSkyHorizLin.value, hor, hw, sf * 0.65);
+  setLinMix(U.uSkyMtnZenLin.value, mid, zen, 0.55);
+  setLinMix(U.uSkyRiverAmbLin.value, hor, mid, 0.45);
+  U.uSkyHorizWarmLin.value.set(_pow22(hw.x), _pow22(hw.y), _pow22(hw.z));
 }
 
 export function updateCloudFieldUniforms(uniforms, elapsedSec, camera, sunDir = null) {
@@ -81,6 +164,7 @@ export function updateCloudFieldUniforms(uniforms, elapsedSec, camera, sunDir = 
   uniforms.uWindOffset.value.y += uniforms.uWindDir.value.y * dt;
   if (camera) uniforms.uCamPos.value.copy(camera.position);
   if (sunDir) uniforms.uSunDir.value.copy(sunDir).normalize();
+  syncCloudPrecompute(uniforms);
 }
 
 export const cloudFieldUniforms = createCloudFieldUniforms();

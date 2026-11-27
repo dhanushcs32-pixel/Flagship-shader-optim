@@ -7,6 +7,10 @@ uniform vec2 uWindOffset;
 uniform vec4 uCloudSeed;
 uniform vec4 uCloudShape;
 uniform vec4 uCloudDynamics;
+uniform vec4 uCloudPre0;
+uniform vec4 uCloudPre1;
+uniform vec4 uCloudPre2;
+uniform vec4 uCloudPreM2;
 
 vec2 roamerHash22(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
@@ -37,42 +41,27 @@ float roamerSimplex2D(vec2 p) {
 
 // World-locked aperiodic dual-layer cloud density (matches fishbowl_dome 1:1 with zero tiling).
 float roamerCloudDensityAt(vec2 worldXZ, float time, vec2 windDir, float cloudScale, float cloudCover) {
-  float sizeScale = uCloudDynamics.x > 0.01 ? uCloudDynamics.x : 1.0;
-  float lifeSpeed = uCloudDynamics.y > 0.00001 ? uCloudDynamics.y : 0.0006;
-  vec2 windOff = (dot(uWindOffset, uWindOffset) > 1e-8 ? uWindOffset : windDir * time) * 0.18;
-  vec2 uvW = worldXZ * (cloudScale * 0.11 / sizeScale) - windOff;
-  vec2 wUnit = normalize(windDir + vec2(1e-5));
-  vec2 wUv = vec2(dot(uvW, wUnit), dot(uvW, vec2(-wUnit.y, wUnit.x)));
-
+  if (uCloudPre2.w < 0.5) return 0.0;
+  vec2 uvW = worldXZ * uCloudPre0.x - uCloudPre0.yz;
   vec4 n1 = texture2D(uCloudNoiseTex, uvW + uCloudSeed.xy);
-  mat2 rot37 = mat2(0.7986355, -0.6018150, 0.6018150, 0.7986355);
-  vec2 drift2 = vec2(windOff.x * 0.05 - windOff.y * 0.03, windOff.y * 0.05 + windOff.x * 0.03)
-              + vec2(lifeSpeed * time, -lifeSpeed * time * 0.63);
-  vec4 n2 = texture2D(uCloudNoiseTex, rot37 * (wUv * vec2(0.50, 0.78)) - drift2 + uCloudSeed.zw);
-
-  float shapeLen = dot(uCloudShape, uCloudShape);
-  float cumW = shapeLen > 0.001 ? uCloudShape.x : 0.82;
-  float strW = shapeLen > 0.001 ? uCloudShape.y : 0.35;
-  float lowPres = clamp(max(cumW, strW), 0.0, 1.0);
-  if (lowPres <= 0.02) return 0.0;
+  vec2 uv2 = uCloudPreM2.xy * uvW.x + uCloudPreM2.zw * uvW.y - uCloudPre1.xy + uCloudSeed.zw;
+  vec4 n2 = texture2D(uCloudNoiseTex, uv2);
 
   float moisture = n1.a * 0.52 + n2.a * 0.48;
   float spatial  = n2.a * 0.65 + (1.0 - n1.a) * 0.35;
-  float strRatio = clamp(strW / max(cumW + strW, 0.001), 0.0, 1.0);
-  float localStr = (cumW < 0.03)
-    ? 1.0
-    : clamp(smoothstep(0.56 - strRatio * 0.56, 1.08 - strRatio * 0.56, spatial) * smoothstep(0.02, 0.18, strRatio), 0.0, 1.0);
-  float puffToCum = (cumW < 0.03) ? 1.0 : smoothstep(0.16, 0.52, spatial + (cumW - 0.58) * 0.35);
+  float ts = clamp((spatial - uCloudPre2.x) * 1.92307692, 0.0, 1.0);
+  float tp = clamp((spatial + uCloudPre2.z - 0.16) * 2.77777778, 0.0, 1.0);
+  float localStr  = mix(ts * ts * (3.0 - 2.0 * ts) * uCloudPre2.y, 1.0, uCloudPre1.w);
+  float puffToCum = mix(tp * tp * (3.0 - 2.0 * tp), 1.0, uCloudPre1.w);
 
   float smallPuffs = smoothstep(0.36, 0.86, n1.g) * smoothstep(0.26, 0.72, n1.r);
-  float medCum     = clamp((mix(n1.r, max(n1.r, n2.r), 0.44) * (0.78 + 0.22 * n2.r) - 0.05) / 0.76, 0.0, 1.0);
-  float wideStr    = clamp((max(n1.r * 0.54 + n2.a * 0.46, n2.r * 0.60 + n1.a * 0.40) - 0.10) / 0.74, 0.0, 1.0);
+  float medCum     = clamp((mix(n1.r, max(n1.r, n2.r), 0.44) * (0.78 + 0.22 * n2.r) - 0.05) * 1.31578947, 0.0, 1.0);
+  float wideStr    = clamp((max(n1.r * 0.54 + n2.a * 0.46, n2.r * 0.60 + n1.a * 0.40) - 0.10) * 1.35135135, 0.0, 1.0);
 
   float baseField = mix(mix(smallPuffs * 0.78 + medCum * 0.44, medCum, puffToCum), wideStr, localStr);
-  float lo = mix(0.62, 0.15, clamp(cloudCover * (0.45 + 0.55 * lowPres), 0.0, 1.0))
-           + (0.5 - moisture) * mix(0.24, 0.15, localStr);
+  float lo = uCloudPre1.z + (0.5 - moisture) * mix(0.24, 0.15, localStr);
   float tCov = clamp((baseField - lo) / mix(0.22, 0.28, localStr), 0.0, 1.0);
-  return tCov * tCov * (3.0 - 2.0 * tCov) * smoothstep(0.02, 0.25, lowPres);
+  return tCov * tCov * (3.0 - 2.0 * tCov) * uCloudPre0.w;
 }
 
 // Curved-Earth slanted sun-ray shadow projection (matches 3D volumetric cloud shell 1:1).
