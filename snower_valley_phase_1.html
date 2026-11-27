@@ -237,7 +237,8 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
     }
   }
   </script>
@@ -251,7 +252,7 @@
   <div id="hud-top">
     <div class="badge-row">
       <div class="phase-title">Snower Valley — Beas River</div>
-      <div class="phase-pill">iGPU Ultra-Realism</div>
+      <div class="phase-pill">Ultra HDR · Final</div>
     </div>
     <div class="subtitle">
       Kullu, Himachal Pradesh · 70m Walkable Boardwalk &amp; Leafy Riverbank Corridor
@@ -269,11 +270,12 @@
       <button id="btn-sunset" class="hud-btn" title="Toggle V-Notch Golden Sunset (G)">V-Notch Sunset (G)</button>
       <button id="btn-cycle" class="hud-btn" title="Auto-Cycle Midday -> Sunset -> Night (P)">Play Cycle (P)</button>
       <button id="btn-audio" class="hud-btn" title="Toggle Ambient River & Wind Sound (A)">Sound: Off (A)</button>
+      <button id="btn-dof" class="hud-btn" title="Toggle Cinema Autofocus Depth-of-Field (B)">Lens DoF (B)</button>
       <button id="btn-lock" class="hud-btn" title="Toggle Mouse Pointer Lock">Pointer Lock</button>
     </div>
     <div class="legend">
       <kbd>WASD</kbd>/<kbd>↑↓←→</kbd> Walk · <kbd>Shift</kbd> Brisk · <kbd>Drag</kbd> Look ·
-      <kbd>F</kbd> Fly · <kbd>M</kbd> Clay · <kbd>G</kbd> Sunset · <kbd>P</kbd> Cycle · <kbd>A</kbd> Sound · <kbd>K</kbd> Sky · <kbd>1</kbd>–<kbd>5</kbd> Views
+      <kbd>F</kbd> Fly · <kbd>M</kbd> Clay · <kbd>G</kbd> Sunset · <kbd>P</kbd> Cycle · <kbd>A</kbd> Sound · <kbd>B</kbd> DoF · <kbd>K</kbd> Sky · <kbd>1</kbd>–<kbd>5</kbd> Views
     </div>
   </div>
 
@@ -618,12 +620,15 @@
           const rockMicro  = (macroGrain - 0.5) * 0.26 + (fineSpeck - 0.5) * 0.14 - (1.0 - smoothstep(0.0, 0.18, fracture)) * 0.16;
 
           const heightVal = clamp(mortarMask * (0.34 + 0.52 * dome + rockMicro * 0.35) + (1.0 - mortarMask) * (0.06 + fineSpeck * 0.08), 0.0, 1.0);
-          const crevAO = lerp(0.36, 1.0, smoothstep(0.0, 0.36, edge));
+          // Soft dry-stacked masonry crevices with dusty lime-grit & subtle moss (fixes harsh cartoon black outlines)
+          const crevAO = lerp(0.56, 1.0, smoothstep(0.0, 0.30, edge));
           const topShade = 0.88 + 0.22 * dome + best.tilt;
+          const moss = (1.0 - mortarMask) * smoothstep(0.48, 0.85, tileN(u, v, 10, 10, 151)) * 0.48;
 
-          let r = lerp(42, best.r * topShade, mortarMask) * crevAO;
-          let g = lerp(44, best.g * topShade, mortarMask) * crevAO;
-          let b = lerp(46, best.b * topShade, mortarMask) * crevAO;
+          let r = lerp(68, best.r * topShade, mortarMask) * crevAO;
+          let g = lerp(70, best.g * topShade, mortarMask) * crevAO;
+          let b = lerp(67, best.b * topShade, mortarMask) * crevAO;
+          r = lerp(r, 64, moss); g = lerp(g, 78, moss); b = lerp(b, 48, moss);
           const grainShift = (macroGrain - 0.5) * 26 + (fineSpeck - 0.5) * 18;
           r = (r + grainShift) * lerp(1.0, 0.76, dampBottom);
           g = (g + grainShift * 0.98) * lerp(1.0, 0.77, dampBottom);
@@ -1677,6 +1682,75 @@
       return tex;
     }
 
+    // 2K3. True Multi-Tiered Vertical Himalayan Deodar Conifer Crown Atlas (fixes spiky horizontal-branch ridge cones!)
+    function createAlpineConiferClusterTexture() {
+      const w = 512, h = 512;
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      const rand = mulberry32(92173);
+      ctx.clearRect(0, 0, w, h);
+      ctx.lineCap = 'round';
+
+      // Paint a natural organic 3-tree conifer cluster (1 tall irregular main deodar + 2 flanking sub-trees)
+      const trees = [
+        { cx: w * 0.30, botY: h * 0.96, hSpan: h * 0.64, maxR: w * 0.22, lumBias: 0.90 },
+        { cx: w * 0.72, botY: h * 0.96, hSpan: h * 0.56, maxR: w * 0.21, lumBias: 0.94 },
+        { cx: w * 0.50, botY: h * 0.97, hSpan: h * 0.86, maxR: w * 0.30, lumBias: 1.00 },
+      ];
+
+      for (const tr of trees) {
+        const topY = tr.botY - tr.hSpan;
+        // Soft woody stem visible in lower breaks
+        ctx.strokeStyle = 'rgba(56, 44, 34, 0.85)';
+        ctx.lineWidth = 6.5;
+        ctx.beginPath(); ctx.moveTo(tr.cx, tr.botY); ctx.lineTo(tr.cx, topY + tr.hSpan * 0.22); ctx.stroke();
+
+        const tiers = 15;
+        for (let ti = 0; ti < tiers; ti++) {
+          const u = ti / (tiers - 1); // 0=bottom, 1=rounded natural apex
+          const y = lerp(tr.botY - 12, topY + 14, u);
+          // Rounded asymmetric Himalayan deodar profile (broad feathered boughs, never a sharp geometric spike)
+          const env = Math.pow(1.0 - Math.pow(u, 1.35), 0.72) * tr.maxR * lerp(0.84, 1.16, rand());
+          const tufts = Math.max(4, Math.round(env / 11.5));
+          for (let k = 0; k < tufts; k++) {
+            const frac = tufts > 1 ? (k / (tufts - 1)) * 2.0 - 1.0 : 0.0;
+            const tx = tr.cx + frac * env + (rand() - 0.5) * 14;
+            const droop = Math.abs(frac) * lerp(14, 4, u);
+            const ty = y + droop + (rand() - 0.5) * 10;
+            const rad = lerp(24, 11, u) * lerp(0.82, 1.24, rand());
+            const shade = lerp(0.56, 1.06, clamp(u * 0.65 + (1.0 - Math.abs(frac)) * 0.35, 0, 1)) * tr.lumBias;
+            const lum = lerp(95, 198, shade) * lerp(0.86, 1.12, rand());
+            const r = clamp(Math.round(lum * 0.76), 28, 200);
+            const g = clamp(Math.round(lum * 1.00), 40, 224);
+            const b = clamp(Math.round(lum * 0.80), 30, 196);
+
+            // Soft irregular drooping needle pad + feathery edge strokes
+            ctx.fillStyle = `rgba(${r},${g},${b},0.94)`;
+            ctx.beginPath();
+            ctx.ellipse(tx, ty, rad * 1.18, rad * 0.64, frac * 0.35 + (rand() - 0.5) * 0.3, 0, Math.PI * 2);
+            ctx.fill();
+            for (let n = 0; n < 7; n++) {
+              const a = rand() * Math.PI * 2;
+              ctx.strokeStyle = `rgb(${r},${g},${b})`;
+              ctx.lineWidth = 2.4;
+              ctx.beginPath();
+              ctx.moveTo(tx, ty);
+              ctx.lineTo(tx + Math.cos(a) * rad * 1.25, ty + Math.sin(a) * rad * 0.82);
+              ctx.stroke();
+            }
+          }
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
     // 2L. 4-Variant 1024x1024 Botanical Twig & Clinging-Leaf Sprite Sheet (eliminates repeating broom stamps!)
     // Q0 (TL): Asymmetric arching lateral shoot | Q1 (TR): Graceful weeping/drooping river spray
     // Q2 (BL): Sparse winter-bare crown filigree | Q3 (BR): Airy mid-canopy olive-gold leaf spray
@@ -1835,6 +1909,49 @@
       return tex;
     }
 
+    // 2N. Detailed Himachali Cottage Multi-Pane Curtained Interior Window Texture (replaces flat blue rectangles!)
+    function createCottageWindowTexture() {
+      const w = 256, h = 256;
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+
+      // Deep cozy timber-lined interior room behind glass
+      const bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0.0, '#1e2730');
+      bg.addColorStop(0.55, '#2b241d');
+      bg.addColorStop(1.0, '#181410');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // Soft draped cream Himalayan cotton curtains along left & right edges
+      const drawCurtain = (x0, x1) => {
+        const g = ctx.createLinearGradient(x0, 0, x1, 0);
+        g.addColorStop(0.0, 'rgba(182, 168, 144, 0.82)');
+        g.addColorStop(0.5, 'rgba(148, 134, 114, 0.65)');
+        g.addColorStop(1.0, 'rgba(105, 94, 80, 0.20)');
+        ctx.fillStyle = g;
+        ctx.fillRect(Math.min(x0, x1), 0, Math.abs(x1 - x0), h);
+      };
+      drawCurtain(0, w * 0.24);
+      drawCurtain(w, w * 0.76);
+
+      // Subtle diagonal glass sky reflection glint
+      ctx.fillStyle = 'rgba(180, 210, 238, 0.16)';
+      ctx.beginPath();
+      ctx.moveTo(w * 0.15, 0); ctx.lineTo(w * 0.45, 0);
+      ctx.lineTo(w * 0.12, h); ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+
+      // Fine inner wooden muntin bars (3x2 colonial panes)
+      ctx.fillStyle = '#3b281d';
+      ctx.fillRect(w * 0.48, 0, w * 0.04, h);
+      ctx.fillRect(0, h * 0.32, w, h * 0.035);
+      ctx.fillRect(0, h * 0.66, w, h * 0.035);
+
+      return makeTexture(c, 1, 1, true);
+    }
+
     // =========================================================================
     // 3. EXACT SPATIAL SPLINE & VALLEY TERRAIN MATH
     // =========================================================================
@@ -1877,16 +1994,27 @@
       return 3.32 + 0.12 * Math.sin(z * 0.17 + 0.4);
     }
 
-    // Straight through walkable corridor & +Z sunset V-cut; curves smoothly rightward (+X) behind South-East bluff
+    // Organic meandering Beas River channel (pinches & widens naturally across gravel bars; matches image_8aa3f6 & 161610)
     function riverCenterX(z) {
       const d = Math.max(0.0, -85.0 - z);
-      return -38.5 + 0.0052 * d * d;
+      const meander = 4.8 * Math.sin(z * 0.015 + 0.35)
+                    + 2.4 * Math.cos(z * 0.035 - 0.80)
+                    + 1.1 * Math.sin(z * 0.072 + 1.70);
+      return -42.5 + 0.0052 * d * d + meander;
     }
 
     function riverHalfW(z) {
       const d = Math.max(0.0, -85.0 - z);
       const slope = 0.0104 * d;
-      return 28.0 * Math.min(1.45, Math.hypot(1.0, slope));
+      const varW = 21.5 + 3.6 * Math.sin(z * 0.021 - 0.50) + 1.7 * Math.cos(z * 0.053 + 1.10);
+      return varW * Math.min(1.45, Math.hypot(1.0, slope));
+    }
+
+    // Curved inner base line for the Eroded East Himalayan Range (set cleanly behind cottages; hugs South river bend)
+    function eastMtnJoinX(z) {
+      const nearBankX = riverCenterX(z) + riverHalfW(z);
+      const bluffT = smoothstep(-38.0, -96.0, z);
+      return lerp(56.0, Math.max(10.0, nearBankX + 8.0), bluffT);
     }
 
     // Unified valley terrain height function (matched to video_1.mp4: iconic ochre West massif, natural +Z V-cut, open cottage terrace, far -Z sunrise hills)
@@ -1900,23 +2028,25 @@
       const nearBankX = rc + rw;
       const farMtnEdge = farBankX - 9.5;
 
-      // 1. Far Kullu Himalayan valley wall envelope (sweeping monumental slope; spurs & erosion carved cleanly in buildHimalayanMountainWall)
+      // 1. Far West Kullu valley floor setback (120m wooded alluvial bench) -> monumental sweeping Himalayan wall envelope
       if (x < farMtnEdge) {
-        // Diagonal V-cut shoulder pulls back smoothly toward -X as z advances past +95m (matches video_1.mp4 00:09)
-        const vCutPull = smoothstep(95.0, 320.0, z) * 62.0;
+        // Diagonal V-cut shoulder pulls back smoothly toward -X as z advances past +110m (open sunset corridor)
+        const vCutPull = smoothstep(110.0, 380.0, z) * 95.0;
         const distIn = Math.max(0.0, (farMtnEdge - vCutPull) - x);
-        const normD = clamp(distIn / 390.0, 0, 1);
-        // Broad sweeping Kullu massif crest opposite boardwalk sloping gracefully into the +Z V-cut
-        const summitBell = 0.78 + 0.34 * Math.exp(-Math.pow((z - 14.0) / 165.0, 2.0))
-          + 0.14 * Math.sin(z * 0.011 + 0.6);
-        const vTaper = lerp(1.0, 0.44, smoothstep(125.0, 445.0, z));
-        const bendBoost = 1.0 + 0.24 * smoothstep(-95.0, -245.0, z);
-        const footApron = smoothstep(farMtnEdge, farMtnEdge - vCutPull - 18.0, x) * 2.2;
-        // Smooth valley-wall profile rising cleanly to a ridge crest (~195m) then rolling slightly down its far backslope
-        const crestArch = Math.pow(normD, 1.04) * (1.0 - 0.18 * smoothstep(0.72, 1.0, normD));
-        const baseSlope = 2.2 + footApron + crestArch * 172.0 * summitBell * vTaper * bendBoost;
-        const macroFold = (fbm2D(x * 0.0045 + 1.2, z * 0.0052 - 0.8, 3) - 0.45) * 28.0 * smoothstep(0.04, 0.35, normD) * vTaper;
-        return baseSlope + macroFold;
+        // Wide realistic Kullu river terrace / alluvial valley plain (0..120m inland stays gentle 2.2m -> 15m!)
+        const terraceH = 2.2 + smoothstep(0.0, 125.0, distIn) * 13.5
+          + (fbm2D(x * 0.018, z * 0.018, 2) - 0.5) * 3.2 * smoothstep(12.0, 65.0, distIn);
+        const mtnDist = Math.max(0.0, distIn - 112.0);
+        const normD = clamp(mtnDist / 780.0, 0, 1);
+        // Continuous sweeping high Himalayan ridgeline (broad undulating skyline like image_35a5bc, zero isolated cones)
+        const skylineWave = 0.88 + 0.14 * Math.sin(z * 0.0062 + 0.5) + 0.09 * Math.cos(z * 0.0145 - 0.8)
+          + 0.06 * Math.sin(z * 0.029 + 1.4);
+        const vTaper = lerp(1.0, 0.34, smoothstep(155.0, 485.0, z));
+        const bendBoost = 1.0 + 0.16 * smoothstep(-95.0, -255.0, z);
+        const wallSlope = Math.pow(normD, 1.08) * (1.0 - 0.14 * smoothstep(0.76, 1.0, normD));
+        const massifH = wallSlope * 325.0 * skylineWave * vTaper * bendBoost;
+        const macroFold = (fbm2D(x * 0.0032 + 1.2, z * 0.0038 - 0.8, 3) - 0.46) * 36.0 * smoothstep(0.06, 0.40, normD) * vTaper;
+        return terraceH + massifH + macroFold;
       }
 
       // 2. Far sandy/pebble riverbank embankment hugging outer edge of river bend
@@ -1933,16 +2063,17 @@
         return lerp(-0.48, -1.85, depth) + micro * 0.45;
       }
 
-      // 4A. Protruding South-East river-bend headland hill (rises smoothly for z < -42 so the curving river passes behind it)
-      const southBluffT = smoothstep(-42.0, -108.0, z);
+      // 4A. South-East river-bend headland envelope (hand-off to Eroded East Mountain Range past eastMtnJoinX)
+      const southBluffT = smoothstep(-42.0, -106.0, z);
       const dWater = x - nearBankX;
-      const bluffDist = Math.max(0.0, dWater - 4.0);
-      const bluffNorm = clamp(bluffDist / 135.0, 0, 1);
-      const ySouthBluff = -0.48
-        + smoothstep(0.0, 9.5, dWater) * 2.8
-        + Math.pow(bluffNorm, 1.08) * 114.0
-        + ridged2D(x * 0.012 + 0.7, z * 0.013 - 0.5, 4) * 32.0 * smoothstep(0.03, 0.35, bluffNorm)
-        + micro * 0.45;
+      const dBluffIn = Math.max(0.0, dWater - 8.0);
+      const bluffApron = smoothstep(0.0, 26.0, dWater) * 6.5;
+      const bluffNorm = clamp(dBluffIn / 720.0, 0, 1);
+      const bluffWave = 0.88 + 0.14 * Math.cos(z * 0.0075 - 0.4) + 0.08 * Math.sin(z * 0.018 + 1.1);
+      const ySouthBluff = -0.48 + bluffApron
+        + Math.pow(bluffNorm, 1.06) * 305.0 * bluffWave
+        + (fbm2D(x * 0.004, z * 0.0045, 3) - 0.45) * 32.0 * smoothstep(0.05, 0.35, bluffNorm)
+        + micro * 0.40;
       if (southBluffT >= 0.999) return ySouthBluff;
 
       // 4B. Near sloping cobble & leaf riverbank (-10.5m <= X < cx - 2.3m)
@@ -1953,13 +2084,18 @@
       }
 
       const inBoardwalkZ = smoothstep(-21.0, -17.5, z) * (1.0 - smoothstep(23.5, 26.8, z));
-      // East V-cut wooded foothill begins well behind the cottages (x > 46m near boardwalk, gently converging to x > 22m in far +Z)
-      const eastRidgeStart = lerp(46.0, 22.0, smoothstep(75.0, 260.0, z));
-      const eastVTaper = lerp(1.0, 0.52, smoothstep(160.0, 440.0, z));
+      // East mountain wall setback: wide wooded terrace behind cottages (X=14..108m), then sweeping Himalayan massif
+      const eastRidgeStart = lerp(62.0, 48.0, smoothstep(85.0, 320.0, z));
+      const eastVTaper = lerp(1.0, 0.38, smoothstep(165.0, 480.0, z));
       const evalEastHill = (xVal, baseH) => {
         const dHill = Math.max(0.0, xVal - eastRidgeStart);
-        const nH = clamp(dHill / 195.0, 0, 1);
-        return baseH + (Math.pow(nH, 1.12) * 98.0 + ridged2D(xVal * 0.011, z * 0.013, 3) * 24.0 * smoothstep(0.04, 0.36, nH)) * eastVTaper;
+        const terraceRise = smoothstep(0.0, 62.0, dHill) * 14.0;
+        const mtnIn = Math.max(0.0, dHill - 48.0);
+        const nH = clamp(mtnIn / 720.0, 0, 1);
+        const eastSky = 0.88 + 0.14 * Math.sin(z * 0.0068 - 0.9) + 0.08 * Math.cos(z * 0.016 + 0.7);
+        const wallH = Math.pow(nH, 1.08) * (1.0 - 0.12 * smoothstep(0.78, 1.0, nH)) * 310.0 * eastSky;
+        const foldH = (fbm2D(xVal * 0.0035 - 0.7, z * 0.0040 + 1.3, 3) - 0.46) * 32.0 * smoothstep(0.06, 0.38, nH);
+        return baseH + (terraceRise + wallH + foldH) * eastVTaper;
       };
 
       let yBoardwalkZone;
@@ -2062,7 +2198,7 @@
     // Crisp late-autumn Himalayan valley haze
     scene.fog = new THREE.FogExp2(0xafc4d6, 0.00142);
 
-    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 2200);
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 3200);
 
     // Late-autumn afternoon directional sun shining across/above the far mountain ridge
     const sunDir = new THREE.Vector3(-0.62, 0.54, 0.56).normalize();
@@ -2190,8 +2326,10 @@
     const texScrubGrass = createScrubGrassTexture();
     const texBroadleafCluster = createBroadleafClusterTexture();
     const texDeodarBough = createDeodarBoughTexture();
+    const texAlpineConifer = createAlpineConiferClusterTexture();
     const texTwigSpray = createBareTwigSprayTexture();
     const texTrailSign = createTrailSignTexture();
+    const texCottageWindow = createCottageWindowTexture();
 
     // =========================================================================
     // 5. VALLEY TERRAIN, COBBLES, BEAS RIVER & HIMALAYAN MOUNTAIN WALL BUILDER
@@ -2200,16 +2338,16 @@
     scene.add(valleyGroup);
 
     // 5A. Near Valley Floor, Leafy Trail, Riverbank & Far Bank Embankment
-    // 5A. Extended Seamless Valley Floor (High-res boardwalk corridor + smooth South river-bend bluff, X=[-75..+265], Z=[-340..+480])
+    // 5A. Seamless Valley Floor & Terrace Corridor (tucks cleanly beneath Eroded West & East Mountain Walls; zero blank hills!)
     function buildNearValleyTerrain() {
       const segX = 144, segZ = 204;
       const geo = new THREE.PlaneGeometry(1, 1, segX, segZ);
       geo.rotateX(-Math.PI / 2);
 
       const mapX = (u) => {
-        if (u < 0.22) return lerp(-75.0, -14.0, u / 0.22);
-        if (u < 0.68) return lerp(-14.0, 18.0, (u - 0.22) / 0.46);
-        return lerp(18.0, 265.0, (u - 0.68) / 0.32);
+        if (u < 0.24) return lerp(-98.0, -14.0, u / 0.24);
+        if (u < 0.72) return lerp(-14.0, 22.0, (u - 0.24) / 0.48);
+        return lerp(22.0, 165.0, (u - 0.72) / 0.28);
       };
       const mapZ = (u) => {
         if (u < 0.28) return lerp(-340.0, -35.0, u / 0.28);
@@ -2225,18 +2363,23 @@
       for (let i = 0; i < pos.count; i++) {
         const x = mapX(pos.getX(i) + 0.5);
         const z = mapZ(pos.getZ(i) + 0.5);
-        const y = getTerrainHeight(x, z);
+        const rawY = getTerrainHeight(x, z);
+        const rc = riverCenterX(z);
+        const rw = riverHalfW(z);
+        const farBankX = rc - rw;
+        const nearBankX = rc + rw;
+        const eastJ = eastMtnJoinX(z);
+        // Smoothly tuck outer edges beneath the Eroded West & East Mountain meshes (zero Z-fighting or blank mud slopes)
+        const tuckEast = smoothstep(eastJ + 3.0, eastJ + 16.0, x);
+        const tuckWest = smoothstep(farBankX - 11.0, farBankX - 20.0, x);
+        const y = rawY - Math.max(tuckEast, tuckWest) * 35.0;
         pos.setXYZ(i, x, y, z);
         // World-space UVs preserve consistent leaf/gravel tile density across warped outer edges
         uv.setXY(i, x / 115.0, z / 230.0);
 
         const cx = boardwalkCenterX(z);
         const n = fbm2D(x * 0.22, z * 0.22, 3);
-        const hillBlend = smoothstep(8.0, 42.0, y);
-        const rc = riverCenterX(z);
-        const rw = riverHalfW(z);
-        const farBankX = rc - rw;
-        const nearBankX = rc + rw;
+        const hillBlend = smoothstep(8.0, 42.0, rawY);
 
         if (x < farBankX - 9.5) {
           // Wrapping outer Himalayan mountain wall behind the South river bend (matches mountain massif palette)
@@ -2296,6 +2439,7 @@
         roughness: 0.94,
         metalness: 0.0,
       });
+      mat.userData.pbrSlot = 'autumn_ground';
       mat.userData.roamerAerial = { startDist: 85.0, endDist: 460.0, alpenglow: 0.35 };
       mat.userData.roamerWetShore = { waterY: BOARDWALK.waterY, darken: 0.90, sheen: 0.72, contactAO: 1.0 };
 
@@ -2306,22 +2450,24 @@
     }
     buildNearValleyTerrain();
 
-    // 5B. Hyper-Realistic Hydraulically Eroded Himalayan Massif + Distant Great Himalayan Backdrop
-    function erodeHeightGrid(heights, cols, rows, cellX, cellZ, droplets = 24000, pinRightCols = 4, seed = 91823) {
+    // 5B. Multi-Layered Folded & Eroded West + East Kullu Himalayan Massifs + Distant Pir Panjal Backdrop
+    function erodeHeightGrid(heights, cols, rows, cellX, cellZ, droplets = 28000, pinLeftCols = 1, pinRightCols = 4, seed = 91823) {
       const erodeMap = new Float32Array(cols * rows);
       const depositMap = new Float32Array(cols * rows);
       const rand = mulberry32(seed);
       const invCX = 1.0 / cellX, invCZ = 1.0 / cellZ;
+      const minIX = pinLeftCols + 1;
+      const maxIX = cols - pinRightCols - 2;
 
       for (let d = 0; d < droplets; d++) {
-        let px = 1.5 + rand() * (cols - pinRightCols - 4.0);
+        let px = minIX + 0.5 + rand() * Math.max(2.0, maxIX - minIX - 1.5);
         let pz = 1.5 + rand() * (rows - 3.0);
         let dirX = 0.0, dirZ = 0.0;
         let speed = 1.0, water = 1.0, sediment = 0.0;
 
         for (let step = 0; step < 48; step++) {
           const ix = Math.floor(px), iz = Math.floor(pz);
-          if (ix < 1 || ix >= cols - pinRightCols - 2 || iz < 1 || iz >= rows - 2) break;
+          if (ix < minIX || ix >= maxIX || iz < 1 || iz >= rows - 2) break;
           const fx = px - ix, fz = pz - iz;
           const i00 = iz * cols + ix;
           const h00 = heights[i00], h10 = heights[i00 + 1];
@@ -2340,15 +2486,15 @@
           const nx = px + dirX * 0.85;
           const nz = pz + dirZ * 0.85;
           const nix = Math.floor(nx), niz = Math.floor(nz);
-          if (nix < 1 || nix >= cols - pinRightCols - 2 || niz < 1 || niz >= rows - 2) break;
+          if (nix < minIX || nix >= maxIX || niz < 1 || niz >= rows - 2) break;
           const nfx = nx - nix, nfz = nz - niz;
           const ni00 = niz * cols + nix;
           const hNext = (heights[ni00] * (1 - nfx) + heights[ni00 + 1] * nfx) * (1 - nfz)
             + (heights[ni00 + cols] * (1 - nfx) + heights[ni00 + cols + 1] * nfx) * nfz;
 
           const dH = hNext - hCur;
-          const edgeFade = smoothstep(0, 7, (cols - pinRightCols - 2) - ix)
-            * smoothstep(0, 5, ix) * smoothstep(0, 6, iz) * smoothstep(0, 6, rows - 2 - iz);
+          const edgeFade = smoothstep(0, 7, maxIX - ix)
+            * smoothstep(0, 7, ix - minIX) * smoothstep(0, 6, iz) * smoothstep(0, 6, rows - 2 - iz);
           const cap = Math.max(-dH * speed * water * 3.4, 0.02);
 
           if (sediment > cap || dH > 0) {
@@ -2383,7 +2529,7 @@
       const talusX = cellX * 1.08, talusZ = cellZ * 1.08;
       for (let pass = 0; pass < 4; pass++) {
         for (let iz = 1; iz < rows - 1; iz++) {
-          for (let ix = 1; ix < cols - pinRightCols - 1; ix++) {
+          for (let ix = minIX; ix < maxIX + 1; ix++) {
             const i = iz * cols + ix;
             const h = heights[i];
             const nIdxs = [i - 1, i + 1, i - cols, i + cols];
@@ -2431,48 +2577,69 @@
     }
 
     function buildHimalayanMountainWall() {
-      // 1) Foreground Kullu / Beas Valley Eroded Massif (168x208 grid + diagonal interlocking V-spurs + 24,000 droplets + talus)
-      const segX = 168, segZ = 208;
+      // Shared multi-layered folded Himalayan spur generator (matches image_35a5bc overlapping triangular facets & V-draws)
+      const evalFoldedSpurs = (x, z, distIn, sideSign) => {
+        const mtnIn = Math.max(0.0, distIn - 88.0);
+        const normD = clamp(mtnIn / 780.0, 0.0, 1.0);
+        if (normD <= 0.001) return 0.0;
+        // Domain warp bends parallel pleats into organic interlocking Himalayan mountain folds
+        const wx = x + (fbm2D(x * 0.0028 + 1.3 * sideSign, z * 0.0032, 3) - 0.5) * 98.0;
+        const wz = z + (fbm2D(x * 0.0028 + 6.4, z * 0.0032 - 3.7 * sideSign, 3) - 0.5) * 98.0;
+
+        // Tier 1: Lower-to-mid overlapping triangular foothill spurs (anisotropic downslope pleats)
+        const fold1Mask = smoothstep(0.03, 0.24, normD) * (1.0 - smoothstep(0.46, 0.80, normD));
+        const pleat1 = Math.pow(ridged2D(wx * 0.0018 + wz * 0.0012 * sideSign, wz * 0.0062 - wx * 0.0014 * sideSign, 4), 1.18);
+
+        // Tier 2: Offset mid-to-upper folded mountain buttresses rising behind Tier 1 (true multi-layered depth!)
+        const fold2Mask = smoothstep(0.18, 0.48, normD) * (1.0 - smoothstep(0.84, 1.0, normD) * 0.35);
+        const pleat2 = Math.pow(ridged2D(wx * 0.0022 - wz * 0.0015 * sideSign + 4.7, wz * 0.0044 + wx * 0.0016 * sideSign - 2.3, 5), 1.24);
+
+        // Tier 3: Fine dendritic secondary ribs & rock chutes across upper wall
+        const ribMask = smoothstep(0.12, 0.55, normD);
+        const fineRibs = (ridged2D(wx * 0.0075 + 2.1, wz * 0.0125 - 1.4, 4) - 0.44) * 24.0;
+
+        return (pleat1 * 54.0 * fold1Mask + pleat2 * 82.0 * fold2Mask + fineRibs * ribMask);
+      };
+
+      // -----------------------------------------------------------------------
+      // 1) WEST KULLU HIMALAYAN MASSIF (Wide 120m valley setback + 960m deep multi-layered folded wall)
+      // -----------------------------------------------------------------------
+      const segX = 168, segZ = 200;
       const cols = segX + 1, rows = segZ + 1;
-      const xMin = -560, xMax = -74;
-      const zMin = -360, zMax = 490;
-      const cellX = (xMax - xMin) / segX;
+      const wDepth = 960.0;
+      const zMin = -360, zMax = 520;
+      const cellX = wDepth / segX;
       const cellZ = (zMax - zMin) / segZ;
 
-      const geo = new THREE.PlaneGeometry(xMax - xMin, zMax - zMin, segX, segZ);
+      const geo = new THREE.PlaneGeometry(1, 1, segX, segZ);
       geo.rotateX(-Math.PI / 2);
       const pos = geo.attributes.position;
       const heights = new Float32Array(cols * rows);
 
       for (let iz = 0; iz < rows; iz++) {
+        const vz = iz / segZ;
+        const z = lerp(zMin, zMax, vz);
+        const xRight = (riverCenterX(z) - riverHalfW(z) - 9.5) + 2.0; // hugs far bank & curves cleanly around South bend
+        const xLeft = xRight - wDepth;
+        const vTaper = lerp(1.0, 0.34, smoothstep(155.0, 485.0, z));
         for (let ix = 0; ix < cols; ix++) {
           const i = iz * cols + ix;
-          const x = pos.getX(i) + (xMin + xMax) * 0.5;
-          const z = pos.getZ(i) + (zMin + zMax) * 0.5;
+          const ux = ix / segX;
+          const x = lerp(xLeft, xRight, ux);
           pos.setX(i, x);
           pos.setZ(i, z);
 
           const baseY = getTerrainHeight(x, z);
-          // Sweeping Kullu Himalayan valley wall with interlocking diagonal V-spurs & tilted rock-strata benches
-          const awayBank = smoothstep(-78.0, -165.0, x);
-          const vTaper = lerp(1.0, 0.40, smoothstep(125.0, 440.0, z));
-          const warpX = x + (fbm2D(x * 0.0046, z * 0.0046, 3) - 0.5) * 76.0;
-          const warpZ = z + (fbm2D(x * 0.0046 + 7.3, z * 0.0046 - 4.1, 3) - 0.5) * 76.0;
-          // Diagonal interlocking ridge spurs descending toward Beas gorge
-          const diagU = warpX * 0.0048 + warpZ * 0.0036;
-          const diagV = warpZ * 0.0068 - warpX * 0.0026;
-          const spurRidges = Math.pow(ridged2D(diagU + 1.9, diagV - 1.2, 5), 1.28) * 56.0;
-          const crossRibs  = (ridged2D(warpX * 0.011 - 2.3, warpZ * 0.013 + 1.7, 4) - 0.42) * 18.5;
-          const cragDetail = (ridged2D(x * 0.026 - 1.7, z * 0.028 + 3.2, 3) - 0.45) * 6.2;
-          let h = baseY + (spurRidges + crossRibs + cragDetail) * awayBank * vTaper;
-          // Subtle tilted metamorphic rock strata ledges carved into upper rock wall
-          const strataPhase = (h + z * 0.14) * 0.16;
-          h += Math.sin(strataPhase) * 2.1 * smoothstep(32.0, 125.0, h) * awayBank;
+          const distIn = Math.max(0.0, (xRight - 2.0) - x);
+          const vCutPull = smoothstep(110.0, 380.0, z) * 95.0;
+          let h = baseY + evalFoldedSpurs(x, z, Math.max(0.0, distIn - vCutPull), 1.0) * vTaper;
+          // Subtle metamorphic rock-strata shelves on steep mid-to-upper faces
+          h += Math.sin((h + z * 0.12) * 0.14) * 1.9 * smoothstep(45.0, 180.0, h);
           heights[i] = h;
         }
       }
 
-      const mtnData = erodeHeightGrid(heights, cols, rows, cellX, cellZ, 24000, 4, 91823);
+      const mtnData = erodeHeightGrid(heights, cols, rows, cellX, cellZ, 28000, 1, 4, 91823);
       for (let i = 0; i < pos.count; i++) pos.setY(i, heights[i]);
       geo.setAttribute('aMtnData', new THREE.BufferAttribute(mtnData, 3));
       geo.computeVertexNormals();
@@ -2481,17 +2648,74 @@
         color: 0xffffff,
         roughness: 0.94,
         metalness: 0.0,
+        fog: false, // Altitude-aware roamerAerial provides authentic layered blue Himalayan valley haze
       });
-      mat.userData.roamerMountain = { snowAlt: 228.0, detailGain: 1.15 };
-      mat.userData.roamerAerial = { startDist: 118.0, endDist: 760.0, alpenglow: 0.94 };
+      mat.userData.roamerMountain = { snowAlt: 435.0, detailGain: 1.12 };
+      mat.userData.roamerAerial = { startDist: 165.0, endDist: 1420.0, alpenglow: 0.90 };
       const mesh = new THREE.Mesh(geo, mat);
       valleyGroup.add(mesh);
 
-      // 2) Towering Serrated Pir Panjal / Great Himalayan Backdrop Range (104x136 grid, Glacial Cirques & Snow Couloirs, Open +Z V-Cut)
-      const bSegX = 104, bSegZ = 136;
+      // -----------------------------------------------------------------------
+      // 2) EAST KULLU HIMALAYAN MASSIF & SOUTH-EAST RIVER-BEND SPUR (Eliminates blank other-side hills! 1 Draw Call)
+      // -----------------------------------------------------------------------
+      const eSegX = 128, eSegZ = 160;
+      const eCols = eSegX + 1, eRows = eSegZ + 1;
+      const eDepth = 840.0;
+      const ezMin = -420, ezMax = 520;
+      const eCellX = eDepth / eSegX;
+      const eCellZ = (ezMax - ezMin) / eSegZ;
+
+      const eGeo = new THREE.PlaneGeometry(1, 1, eSegX, eSegZ);
+      eGeo.rotateX(-Math.PI / 2);
+      const ePos = eGeo.attributes.position;
+      const eHeights = new Float32Array(eCols * eRows);
+
+      for (let iz = 0; iz < eRows; iz++) {
+        const vz = iz / eSegZ;
+        const z = lerp(ezMin, ezMax, vz);
+        const xLeft = eastMtnJoinX(z) - 2.0;
+        const xRight = xLeft + eDepth;
+        const eastVTaper = lerp(1.0, 0.38, smoothstep(165.0, 480.0, z));
+        for (let ix = 0; ix < eCols; ix++) {
+          const i = iz * eCols + ix;
+          const ux = ix / eSegX;
+          const x = lerp(xLeft, xRight, ux);
+          ePos.setX(i, x);
+          ePos.setZ(i, z);
+
+          const baseY = getTerrainHeight(x, z);
+          const distIn = Math.max(0.0, x - (xLeft + 2.0));
+          // For South-East river-bend bluff (z < -48), folded spurs start sooner; behind cottages, stay set back cleanly
+          const spurOffset = lerp(35.0, 95.0, smoothstep(-90.0, -38.0, z));
+          let h = baseY + evalFoldedSpurs(x, z, distIn + (95.0 - spurOffset), -1.0) * eastVTaper;
+          h += Math.sin((h - z * 0.11) * 0.14) * 1.8 * smoothstep(45.0, 175.0, h);
+          eHeights[i] = h;
+        }
+      }
+
+      const eMtnData = erodeHeightGrid(eHeights, eCols, eRows, eCellX, eCellZ, 18000, 4, 1, 67321);
+      for (let i = 0; i < ePos.count; i++) ePos.setY(i, eHeights[i]);
+      eGeo.setAttribute('aMtnData', new THREE.BufferAttribute(eMtnData, 3));
+      eGeo.computeVertexNormals();
+
+      const eMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.94,
+        metalness: 0.0,
+        fog: false,
+      });
+      eMat.userData.roamerMountain = { snowAlt: 430.0, detailGain: 1.08 };
+      eMat.userData.roamerAerial = { startDist: 145.0, endDist: 1380.0, alpenglow: 0.88 };
+      const eMesh = new THREE.Mesh(eGeo, eMat);
+      valleyGroup.add(eMesh);
+
+      // -----------------------------------------------------------------------
+      // 3) DISTANT SNOW-STREAKED PIR PANJAL / GREAT HIMALAYAN BACKDROP (Peeking majestically above West Kullu crest)
+      // -----------------------------------------------------------------------
+      const bSegX = 92, bSegZ = 120;
       const bCols = bSegX + 1, bRows = bSegZ + 1;
-      const bxMin = -1320, bxMax = -455;
-      const bzMin = -660, bzMax = 620;
+      const bxMin = -1960, bxMax = -920;
+      const bzMin = -780, bzMax = 720;
       const bGeo = new THREE.PlaneGeometry(bxMax - bxMin, bzMax - bzMin, bSegX, bSegZ);
       bGeo.rotateX(-Math.PI / 2);
       const bPos = bGeo.attributes.position;
@@ -2505,22 +2729,21 @@
           bPos.setX(i, x);
           bPos.setZ(i, z);
 
-          const depthT = clamp((-455 - x) / 865.0, 0.0, 1.0);
+          const depthT = clamp((-920 - x) / 1040.0, 0.0, 1.0);
           // Keep +Z sunset pass open so the sun sets cleanly through the V-cut
-          const passDrop = lerp(1.0, 0.22, smoothstep(185.0, 540.0, z));
-          const wx = x + (fbm2D(x * 0.0024, z * 0.0024, 3) - 0.5) * 165.0;
-          const wz = z + (fbm2D(x * 0.0024 + 5.1, z * 0.0024 - 3.7, 3) - 0.5) * 165.0;
-          // Two dramatic serrated Himalayan arête chains with oblique glacial cirques
-          const chainA = Math.pow(ridged2D(wx * 0.0030 + wz * 0.0014 + 3.4, wz * 0.0034 - wx * 0.0012 - 2.2, 5), 1.38);
-          const chainB = Math.pow(ridged2D(wx * 0.0068 - 1.9, wz * 0.0074 + 4.1, 4), 1.32);
-          const cirqueCarve = smoothstep(0.45, 0.85, fbm2D(wx * 0.0052 + 2.7, wz * 0.0052 - 1.3, 3)) * 38.0;
-          const peaks = 68.0 + Math.pow(depthT, 0.86) * 215.0 + (chainA * 182.0 + chainB * 54.0 - cirqueCarve) * smoothstep(0.05, 0.42, depthT);
+          const passDrop = lerp(1.0, 0.20, smoothstep(220.0, 620.0, z));
+          const wx = x + (fbm2D(x * 0.0018, z * 0.0018, 3) - 0.5) * 210.0;
+          const wz = z + (fbm2D(x * 0.0018 + 5.1, z * 0.0018 - 3.7, 3) - 0.5) * 210.0;
+          const chainA = Math.pow(ridged2D(wx * 0.0022 + wz * 0.0010 + 3.4, wz * 0.0025 - wx * 0.0009 - 2.2, 5), 1.34);
+          const chainB = Math.pow(ridged2D(wx * 0.0052 - 1.9, wz * 0.0056 + 4.1, 4), 1.28);
+          const cirqueCarve = smoothstep(0.45, 0.85, fbm2D(wx * 0.0040 + 2.7, wz * 0.0040 - 1.3, 3)) * 52.0;
+          const peaks = 140.0 + Math.pow(depthT, 0.85) * 290.0 + (chainA * 230.0 + chainB * 68.0 - cirqueCarve) * smoothstep(0.05, 0.42, depthT);
           const edgeDrop = smoothstep(0.0, 0.12, depthT) * (1.0 - smoothstep(0.90, 1.0, depthT) * 0.25);
-          bHeights[i] = Math.max(25.0, peaks * passDrop * (0.45 + 0.55 * edgeDrop));
+          bHeights[i] = Math.max(45.0, peaks * passDrop * (0.45 + 0.55 * edgeDrop));
         }
       }
 
-      const bMtnData = erodeHeightGrid(bHeights, bCols, bRows, (bxMax - bxMin) / bSegX, (bzMax - bzMin) / bSegZ, 12000, 3, 44917);
+      const bMtnData = erodeHeightGrid(bHeights, bCols, bRows, (bxMax - bxMin) / bSegX, (bzMax - bzMin) / bSegZ, 12000, 1, 3, 44917);
       for (let i = 0; i < bPos.count; i++) bPos.setY(i, bHeights[i]);
       bGeo.setAttribute('aMtnData', new THREE.BufferAttribute(bMtnData, 3));
       bGeo.computeVertexNormals();
@@ -2531,23 +2754,66 @@
         metalness: 0.0,
         fog: false, // Altitude-aware roamerAerial provides authentic crisp Himalayan atmospheric perspective
       });
-      bMat.userData.roamerMountain = { snowAlt: 192.0, detailGain: 1.02 };
-      bMat.userData.roamerAerial = { startDist: 210.0, endDist: 1580.0, alpenglow: 1.12 };
+      bMat.userData.roamerMountain = { snowAlt: 375.0, detailGain: 0.96 };
+      bMat.userData.roamerAerial = { startDist: 360.0, endDist: 2350.0, alpenglow: 1.14 };
       const bMesh = new THREE.Mesh(bGeo, bMat);
       valleyGroup.add(bMesh);
 
-      // Exact bilinear sampler on the eroded foreground mountain surface (grounds transmission towers & foothill trees)
-      return function sampleMountainY(x, z) {
-        const fx = clamp((x - xMin) / cellX, 0, segX - 0.001);
+      // Exact bilinear height samplers for BOTH eroded West and East Kullu mountain ranges
+      const sampleWestY = (x, z) => {
         const fz = clamp((z - zMin) / cellZ, 0, segZ - 0.001);
+        const xRight = (riverCenterX(z) - riverHalfW(z) - 9.5) + 2.0;
+        const fx = clamp((x - (xRight - wDepth)) / cellX, 0, segX - 0.001);
         const ix = Math.floor(fx), iz = Math.floor(fz);
         const tx = fx - ix, tz = fz - iz;
         const i00 = iz * cols + ix;
         return (heights[i00] * (1 - tx) + heights[i00 + 1] * tx) * (1 - tz)
           + (heights[i00 + cols] * (1 - tx) + heights[i00 + cols + 1] * tx) * tz;
       };
+      const sampleEastY = (x, z) => {
+        const fz = clamp((z - ezMin) / eCellZ, 0, eSegZ - 0.001);
+        const xLeft = eastMtnJoinX(z) - 2.0;
+        const fx = clamp((x - xLeft) / eCellX, 0, eSegX - 0.001);
+        const ix = Math.floor(fx), iz = Math.floor(fz);
+        const tx = fx - ix, tz = fz - iz;
+        const i00 = iz * eCols + ix;
+        return (eHeights[i00] * (1 - tx) + eHeights[i00 + 1] * tx) * (1 - tz)
+          + (eHeights[i00 + eCols] * (1 - tx) + eHeights[i00 + eCols + 1] * tx) * tz;
+      };
+      const bCellX = (bxMax - bxMin) / bSegX;
+      const bCellZ = (bzMax - bzMin) / bSegZ;
+      const sampleBackdropY = (x, z) => {
+        const fx = clamp((x - bxMin) / bCellX, 0, bSegX - 0.001);
+        const fz = clamp((z - bzMin) / bCellZ, 0, bSegZ - 0.001);
+        const ix = Math.floor(fx), iz = Math.floor(fz);
+        const tx = fx - ix, tz = fz - iz;
+        const i00 = iz * bCols + ix;
+        return (bHeights[i00] * (1 - tx) + bHeights[i00 + 1] * tx) * (1 - tz)
+          + (bHeights[i00 + bCols] * (1 - tx) + bHeights[i00 + bCols + 1] * tx) * tz;
+      };
+      return { sampleWestY, sampleEastY, sampleBackdropY, mountainMeshes: [mesh, eMesh, bMesh] };
     }
-    const sampleErodedMountainY = buildHimalayanMountainWall();
+    const {
+      sampleWestY: sampleErodedMountainY,
+      sampleEastY: sampleEastMountainY,
+      sampleBackdropY: samplePirPanjalY,
+      mountainMeshes,
+    } = buildHimalayanMountainWall();
+
+    function sampleFullValleyY(x, z) {
+      const farEdge = riverCenterX(z) - riverHalfW(z) - 9.5;
+      let y = getTerrainHeight(x, z);
+      if (x < farEdge && z >= -360.0 && z <= 520.0) {
+        y = Math.max(y, sampleErodedMountainY(x, z));
+      }
+      if (x <= -920.0 && z >= -780.0 && z <= 720.0) {
+        y = Math.max(y, samplePirPanjalY(x, z));
+      }
+      if (x > eastMtnJoinX(z) && z >= -420.0 && z <= 520.0) {
+        y = Math.max(y, sampleEastMountainY(x, z));
+      }
+      return y;
+    }
 
     // 5C. Distant Steel High-Voltage Lattice Transmission Tower on Far Lower Slope
     function buildTransmissionTowers() {
@@ -2606,8 +2872,8 @@
         }
       };
 
-      addTower(-140, 55, 1.0);
-      addTower(-155, -72, 0.92);
+      addTower(-168, 52, 0.95);
+      addTower(-184, -74, 0.90);
 
       const merged = mergeGeometriesSimple(barGeos);
       const mesh = new THREE.Mesh(merged, steelMat);
@@ -2638,9 +2904,10 @@
         roughness: 0.90,
         metalness: 0.04,
       });
+      bMat.userData.pbrSlot = 'boulder';
       bMat.userData.roamerWetShore = { waterY: BOARDWALK.waterY, darken: 1.0, sheen: 1.05, contactAO: 0.0 };
 
-      const count = 210;
+      const count = 440;
       const inst = new THREE.InstancedMesh(bGeo, bMat, count);
       inst.castShadow = true;
       inst.receiveShadow = true;
@@ -2649,14 +2916,15 @@
       const col = new THREE.Color();
       let idx = 0;
 
-      // 1) Cobble beach & shallow waterline boulders (X = -13.5m .. -2.5m)
-      for (let i = 0; i < 155; i++) {
-        const z = lerp(-46, 56, rand());
+      // 1) Near meandering cobble beach & shallow waterline boulders (260 varied river stones)
+      for (let i = 0; i < 260; i++) {
+        const z = lerp(-56, 76, rand());
         const cx = boardwalkCenterX(z);
+        const nearBank = riverCenterX(z) + riverHalfW(z);
         const tShore = rand();
-        const x = lerp(-14.0, cx - 2.35, Math.pow(tShore, 0.82));
+        const x = lerp(nearBank - 3.6, cx - 2.35, Math.pow(tShore, 0.86));
         const y = getTerrainHeight(x, z);
-        const sc = lerp(0.32, 1.25, Math.pow(rand(), 1.6));
+        const sc = lerp(0.24, 1.18, Math.pow(rand(), 1.75));
         dummy.position.set(x, y + sc * 0.16, z);
         dummy.rotation.set(rand() * 0.5, rand() * Math.PI * 2, rand() * 0.5);
         dummy.scale.set(sc * lerp(0.85, 1.35, rand()), sc * lerp(0.65, 1.05, rand()), sc * lerp(0.85, 1.35, rand()));
@@ -2668,16 +2936,36 @@
         const baseL = lerp(0.56, 0.30, wet) * lerp(0.82, 1.18, rand());
         col.setRGB(baseL * lerp(1.03, 0.94, wet), baseL, baseL * lerp(0.95, 1.06, wet));
         inst.setColorAt(idx, col);
-        if (x < -10.0 && sc > 0.75) boulderPositionsForFoam.push([x, z, sc]);
+        if (x < nearBank + 0.6 && sc > 0.65) boulderPositionsForFoam.push([x, z, sc]);
         idx++;
       }
 
-      // 2) Shallow mid-stream protruding shoal boulders (X = -14m .. -54m)
-      for (let i = 0; i < 30; i++) {
-        const z = lerp(-55, 65, rand());
-        const x = lerp(-52, -14, rand());
-        const sc = lerp(0.75, 1.85, rand());
-        dummy.position.set(x, BOARDWALK.waterY + sc * 0.08, z);
+      // 2) Exposed far-bank cobble shingle bar boulders (120 stones matching image_8aa3f6!)
+      for (let i = 0; i < 120; i++) {
+        const z = lerp(-68, 95, rand());
+        const farBank = riverCenterX(z) - riverHalfW(z);
+        const x = lerp(farBank - 10.5, farBank + 2.8, Math.pow(rand(), 0.9));
+        const y = getTerrainHeight(x, z);
+        const sc = lerp(0.32, 1.15, Math.pow(rand(), 1.65));
+        dummy.position.set(x, y + sc * 0.14, z);
+        dummy.rotation.set(rand() * 0.5, rand() * Math.PI * 2, rand() * 0.5);
+        dummy.scale.set(sc * lerp(0.9, 1.35, rand()), sc * lerp(0.6, 0.95, rand()), sc * lerp(0.85, 1.35, rand()));
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+        const wet = 1.0 - smoothstep(-0.35, 0.25, y);
+        const baseL = lerp(0.68, 0.34, wet) * lerp(0.84, 1.16, rand());
+        col.setRGB(baseL * 1.02, baseL, baseL * 0.96);
+        inst.setColorAt(idx, col);
+        idx++;
+      }
+
+      // 3) Shallow mid-stream protruding shoal boulders (35 rocks distributed along meandering channel)
+      for (let i = 0; i < 35; i++) {
+        const z = lerp(-65, 95, rand());
+        const rc = riverCenterX(z), rw = riverHalfW(z);
+        const x = lerp(rc - rw + 4.0, rc + rw - 4.0, rand());
+        const sc = lerp(0.62, 1.55, Math.pow(rand(), 1.35));
+        dummy.position.set(x, BOARDWALK.waterY + sc * 0.05, z);
         dummy.rotation.set(rand() * 0.3, rand() * Math.PI * 2, rand() * 0.3);
         dummy.scale.set(sc * 1.2, sc * 0.55, sc * 1.1);
         dummy.updateMatrix();
@@ -2688,7 +2976,7 @@
         idx++;
       }
 
-      // 3) Scattered cobbles in the uphill drainage ditch under/beside the boardwalk
+      // 4) Scattered cobbles in the uphill drainage ditch under/beside the boardwalk
       for (let i = 0; i < 25; i++) {
         const z = lerp(-20, 26, rand());
         const cx = boardwalkCenterX(z);
@@ -2950,6 +3238,7 @@
         roughness: 0.86,
         metalness: 0.0,
       });
+      blCrownMat.userData.pbrSlot = 'broadleaf_cluster';
       blCrownMat.userData.roamerFoliage = {
         windAmp: 0.055,
         anchorMode: 2.0,
@@ -2979,32 +3268,36 @@
       ];
       for (let ti = 0; ti < cedarTiers.length; ti++) {
         const tier = cedarTiers[ti];
-        const phase = ti * 1.17;
+        const phase = ti * 1.63 + Math.sin(ti * 2.7) * 0.55;
         for (let b = 0; b < tier.n; b++) {
           const hJitter = Math.sin(ti * 12.7 + b * 7.3);
-          const az = phase + (b / tier.n) * Math.PI * 2 + hJitter * 0.24;
-          const bLen = tier.len * (0.82 + ((b * 19 + ti * 11) % 10) * 0.038);
-          const yOff = tier.y + hJitter * 0.38;
-          // Dihedral 3D V-tented bough with organic pitch & length asymmetry (breaks up artificial cone bands)
+          // Skip ~18% of mid-tier boughs to create real wind-broken Himalayan cedar gaps (kills umbrella bands)
+          if (ti >= 2 && ti <= 7 && ((ti * 7 + b * 13) % 11) === 0) continue;
+          const az = phase + (b / tier.n) * Math.PI * 2 + hJitter * 0.42;
+          const lenVar = 0.66 + ((b * 19 + ti * 11) % 10) * 0.068;
+          const bLen = tier.len * lenVar;
+          const yOff = tier.y + hJitter * 0.58;
+          const bPitch = -0.26 + hJitter * 0.22 + (ti / cedarTiers.length) * 0.14;
+          // Dihedral 3D V-tented bough with ragged organic droop & swept tips
           for (const rollSign of [-1, 1]) {
-            const g = new THREE.PlaneGeometry(bLen, tier.w * 0.96, 2, 1);
-            g.rotateX(-Math.PI * 0.5 + rollSign * 0.54);
+            const g = new THREE.PlaneGeometry(bLen, tier.w * (0.82 + lenVar * 0.22), 2, 1);
+            g.rotateX(-Math.PI * 0.5 + rollSign * (0.48 + hJitter * 0.14));
             g.translate(bLen * 0.5, 0, 0);
             const p = g.attributes.position;
             const cols = new Float32Array(p.count * 3);
             for (let i = 0; i < p.count; i++) {
               const lx = p.getX(i);
               const u = clamp(lx / bLen, 0, 1);
-              const droopY = -Math.sin(u * Math.PI * 0.88) * tier.droop + Math.pow(u, 2.4) * (tier.droop * 0.36);
+              const droopY = -Math.sin(u * Math.PI * 0.85) * (tier.droop * 1.18) + Math.pow(u, 2.2) * (tier.droop * 0.48);
               p.setY(i, p.getY(i) + droopY);
 
-              const tierAo = lerp(0.62, 1.04, ti / (cedarTiers.length - 1));
-              const radAo = lerp(0.52, 1.08, u);
-              const ao = clamp(tierAo * radAo, 0.44, 1.10);
+              const tierAo = lerp(0.54, 1.02, ti / (cedarTiers.length - 1));
+              const radAo = lerp(0.46, 1.04, u);
+              const ao = clamp(tierAo * radAo, 0.38, 1.06);
               cols[i * 3] = ao; cols[i * 3 + 1] = ao; cols[i * 3 + 2] = ao;
             }
             g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-            g.rotateZ(-0.20 + hJitter * 0.11);
+            g.rotateZ(bPitch);
             g.rotateY(az);
             g.translate(0, yOff, 0);
             g.computeVertexNormals();
@@ -3050,13 +3343,14 @@
         roughness: 0.88,
         metalness: 0.0,
       });
+      cdCrownMat.userData.pbrSlot = 'deodar_bough';
       cdCrownMat.userData.roamerFoliage = {
         windAmp: 0.038,
         anchorMode: 2.0,
-        sssStrength: 0.36,
-        sssColor: new THREE.Color(0x98bc62),
-        cuticleGain: 0.55,
-        bounceGain: 1.10,
+        sssStrength: 0.18,
+        sssColor: new THREE.Color(0x7c9650),
+        cuticleGain: 0.36,
+        bounceGain: 0.58,
       };
       cdCrownMat.userData.roamerAerial = { startDist: 95.0, endDist: 560.0, alpenglow: 0.24 };
 
@@ -3092,16 +3386,19 @@
         [0.66, 0.56, 0.31], // sunlit honey-ochre crown accent
       ];
       const cdPalette = [
-        [0.24, 0.32, 0.21], // natural dark Himalayan Deodar olive-pine
-        [0.21, 0.29, 0.20], // deep conifer forest green
-        [0.29, 0.35, 0.22], // warm sunlit mountain cedar
-        [0.19, 0.27, 0.19], // shaded alpine deodar
+        [0.15, 0.21, 0.14], // authentic dark Himalayan Deodar olive-pine
+        [0.13, 0.19, 0.14], // deep conifer shadow green
+        [0.19, 0.24, 0.15], // muted sunlit Kullu cedar
+        [0.12, 0.17, 0.13], // dark alpine spruce-deodar
       ];
 
       let scIdx = 0, blIdx = 0, cdIdx = 0;
-      const sampleGroundY = (x, z) => (
-        (x < -75.0 && z > -350.0 && z < 480.0) ? sampleErodedMountainY(x, z) : getTerrainHeight(x, z)
-      );
+      const sampleGroundY = (x, z) => {
+        const farEdge = riverCenterX(z) - riverHalfW(z) - 9.5;
+        if (x < farEdge && z > -355.0 && z < 515.0) return sampleErodedMountainY(x, z);
+        if (x > eastMtnJoinX(z) && z > -415.0 && z < 515.0) return sampleEastMountainY(x, z);
+        return getTerrainHeight(x, z);
+      };
       const sampleGroundSlope = (x, z) => {
         const h0 = sampleGroundY(x, z);
         const hx = sampleGroundY(x - 3.5, z) - h0;
@@ -3217,43 +3514,43 @@
         const x = nearEdge + lerp(8.0, 58.0, Math.pow(rand(), 1.2));
         placeCedar(x, z, 0.90, 1.55);
       }
-      // 4) Ecological West Himalayan Mountain Slope Forestation (Slope- & Treeline-Aware Cedar Groves + Gully Broadleafs)
-      // 4A: 205 Deodar cedars climbing organically up lower-to-mid Kullu benches & moist ravines (y < 86m, slope < 0.92)
+      // 4) Wide Wooded Valley Terrace & Foothill Bench Forestation (Proper scale: 3D Hero Cedars stay on valley plain & lower foothills)
+      // 4A: 205 Deodar cedars across the wide 120m far alluvial plain & lowest foothill draws (y < 52m)
       for (let i = 0; i < 205; i++) {
         for (let tries = 0; tries < 8; tries++) {
           const z = lerp(-245, 290, rand());
           const farEdge = riverCenterX(z) - riverHalfW(z);
-          const x = farEdge - lerp(18.0, 178.0, Math.pow(rand(), 1.25));
+          const x = farEdge - lerp(22.0, 175.0, Math.pow(rand(), 1.15));
           const y = sampleGroundY(x, z);
           const slp = sampleGroundSlope(x, z);
-          const groveMask = fbm2D(x * 0.026 + 3.1, z * 0.026 - 1.7, 2);
-          if (y > 2.0 && y < 86.0 && slp < 0.92 && groveMask > 0.34) {
-            const altScale = lerp(1.08, 0.72, clamp(y / 86.0, 0, 1));
-            placeCedar(x, z, 0.82 * altScale, 1.48 * altScale);
+          const groveMask = fbm2D(x * 0.022 + 3.1, z * 0.022 - 1.7, 2);
+          if (y > 2.0 && y < 52.0 && slp < 0.78 && groveMask > 0.30) {
+            const altScale = lerp(1.06, 0.74, clamp(y / 52.0, 0, 1));
+            placeCedar(x, z, 0.80 * altScale, 1.38 * altScale);
             break;
           }
         }
       }
-      // 4B: 50 Autumn broadleaf pockets tucked into lower mountain gullies & alluvial aprons (y < 42m)
+      // 4B: 50 Autumn broadleaf pockets across the wide far alluvial bench & lower draws (y < 34m)
       for (let i = 0; i < 50; i++) {
         for (let tries = 0; tries < 6; tries++) {
           const z = lerp(-210, 250, rand());
           const farEdge = riverCenterX(z) - riverHalfW(z);
-          const x = farEdge - lerp(16.0, 72.0, Math.pow(rand(), 1.3));
+          const x = farEdge - lerp(18.0, 128.0, Math.pow(rand(), 1.15));
           const y = sampleGroundY(x, z);
           const slp = sampleGroundSlope(x, z);
-          if (y > 2.0 && y < 42.0 && slp < 0.78) {
-            placeBroadleaf(x, z, 0.78, 1.38);
+          if (y > 2.0 && y < 34.0 && slp < 0.72) {
+            placeBroadleaf(x, z, 0.76, 1.32);
             break;
           }
         }
       }
-      // 4C: 30 Upper East hillside Deodar cedars balancing the valley backdrop
+      // 4C: 30 East wooded terrace Deodar cedars framing the cottage backdrop
       for (let i = 0; i < 30; i++) {
         const z = lerp(-145, 240, rand());
         const xMinE = (z > -22 && z < 28) ? 46.0 : 28.0;
-        const x = lerp(xMinE, 128.0, Math.pow(rand(), 1.15));
-        if (sampleGroundY(x, z) < 78.0) placeCedar(x, z, 0.88, 1.52);
+        const x = lerp(xMinE, 138.0, Math.pow(rand(), 1.15));
+        if (sampleGroundY(x, z) < 48.0) placeCedar(x, z, 0.82, 1.38);
       }
 
       blScrub.count = scIdx;
@@ -3270,8 +3567,101 @@
       cdCrowns.instanceMatrix.needsUpdate = true;
       cdCrowns.instanceColor.needsUpdate = true;
       valleyGroup.add(blScrub, blTrunks, blCrowns, cdTrunks, cdCrowns);
+
+      // -----------------------------------------------------------------------
+      // 5) DISTANT MOUNTAIN SLOPE & RIDGELINE PINE SCATTER (1,150 true-scale conifers on West & East folds, 1 Draw Call!)
+      //    Gives image_35a5bc's organic conifer-fringed skyline & colossal Himalayan mountain scale (~6.9k tris total)
+      // -----------------------------------------------------------------------
+      const makePineCard = (rotY) => {
+        const g = new THREE.PlaneGeometry(13.5, 11.8, 1, 1);
+        g.translate(0, 5.4, 0);
+        g.rotateY(rotY);
+        const p = g.attributes.position;
+        const c = new Float32Array(p.count * 3);
+        for (let i = 0; i < p.count; i++) {
+          const ao = lerp(0.52, 1.08, clamp(p.getY(i) / 11.8, 0, 1));
+          c[i * 3] = ao; c[i * 3 + 1] = ao; c[i * 3 + 2] = ao;
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+        return g;
+      };
+      const mtnPineGeo = mergeGeometriesSimple([
+        makePineCard(0.0),
+        makePineCard(Math.PI / 3),
+        makePineCard((Math.PI * 2) / 3),
+      ]);
+      applyBentSphericalNormals(mtnPineGeo, 4.8, 0.86, 0.44);
+
+      const mtnPineMat = new THREE.MeshStandardMaterial({
+        map: texAlpineConifer,
+        vertexColors: true,
+        alphaTest: 0.30,
+        alphaToCoverage: true,
+        side: THREE.DoubleSide,
+        roughness: 0.92,
+        metalness: 0.0,
+        fog: false,
+      });
+      mtnPineMat.userData.roamerAerial = { startDist: 165.0, endDist: 1420.0, alpenglow: 0.32 };
+
+      const mpCount = 1150;
+      const mtnPines = new THREE.InstancedMesh(mtnPineGeo, mtnPineMat, mpCount);
+      const mpPal = [
+        [0.20, 0.28, 0.19], // deep Kullu mountain deodar
+        [0.17, 0.25, 0.18], // dark ridge pine silhouette
+        [0.25, 0.31, 0.20], // olive-sage alpine conifer
+        [0.29, 0.30, 0.19], // autumn-touched foothill conifer
+      ];
+      let mpIdx = 0;
+      const tryPlaceMtnPine = (x, z, altMin, altMax, maxSlope) => {
+        if (mpIdx >= mpCount) return false;
+        const y = sampleGroundY(x, z);
+        if (y < altMin || y > altMax) return false;
+        const slp = sampleGroundSlope(x, z);
+        if (slp > maxSlope) return false;
+        const cluster = fbm2D(x * 0.015 + 4.3, z * 0.015 - 2.9, 2);
+        // Keep mountain conifers strictly in dense lower-to-mid alpine groves (zero stray dark spots on bare slopes)
+        if (cluster < 0.48) return false;
+        const sc = lerp(0.66, 1.18, rand()) * lerp(1.04, 0.66, clamp(y / altMax, 0, 1));
+        dummy.position.set(x, y - 3.2, z);
+        dummy.rotation.set((rand() - 0.5) * 0.06, rand() * Math.PI * 2, (rand() - 0.5) * 0.06);
+        dummy.scale.set(sc * lerp(0.90, 1.32, rand()), sc * lerp(0.82, 1.18, rand()), sc * lerp(0.90, 1.32, rand()));
+        dummy.updateMatrix();
+        mtnPines.setMatrixAt(mpIdx, dummy.matrix);
+        const p = mpPal[Math.floor(rand() * mpPal.length)];
+        const j = lerp(0.82, 1.18, rand());
+        col.setRGB(p[0] * j, p[1] * j, p[2] * j);
+        mtnPines.setColorAt(mpIdx, col);
+        mpIdx++;
+        return true;
+      };
+
+      // 700 true-scale alpine pines across West Kullu folded spurs, gullies & skyline ridges
+      for (let i = 0; i < 700; i++) {
+        for (let tries = 0; tries < 8; tries++) {
+          const z = lerp(-320, 440, rand());
+          const farEdge = riverCenterX(z) - riverHalfW(z) - 9.5;
+          const x = farEdge - lerp(125.0, 860.0, Math.pow(rand(), 0.92));
+          if (tryPlaceMtnPine(x, z, 18.0, 240.0, 0.44)) break;
+        }
+      }
+      // 450 true-scale alpine pines across East Kullu massif & South-East river-bend mountain bluff
+      for (let i = 0; i < 450; i++) {
+        for (let tries = 0; tries < 8; tries++) {
+          const z = lerp(-360, 440, rand());
+          const eastEdge = eastMtnJoinX(z);
+          const x = eastEdge + lerp(18.0, 740.0, Math.pow(rand(), 0.92));
+          if (tryPlaceMtnPine(x, z, 16.0, 235.0, 0.44)) break;
+        }
+      }
+      mtnPines.count = mpIdx;
+      mtnPines.instanceMatrix.needsUpdate = true;
+      mtnPines.instanceColor.needsUpdate = true;
+      mtnPines.visible = false;
+      valleyGroup.add(mtnPines);
+      return { blScrub, blTrunks, blCrowns, cdTrunks, cdCrowns };
     }
-    buildFarRiverbankTrees();
+    const forestRefs = buildFarRiverbankTrees();
 
     // =========================================================================
     // 6. BOARDWALK BUILDER (PLANKS, SUBSTRUCTURE, DUAL X-BRACED RAILINGS, LEAVES)
@@ -3297,6 +3687,7 @@
         roughness: 0.88,
         metalness: 0.02,
       });
+      plankMat.userData.pbrSlot = 'plank';
       const plankInst = new THREE.InstancedMesh(plankGeo, plankMat, plankCount);
       plankInst.castShadow = true;
       plankInst.receiveShadow = true;
@@ -3356,6 +3747,7 @@
         color: 0x6b5c50,
         roughness: 0.92,
       });
+      subMat.userData.pbrSlot = 'dark_wood';
 
       const bayLen = 1.95;
       const numBays = Math.round((zEnd - zStart) / bayLen);
@@ -3416,6 +3808,7 @@
         roughness: 0.86,
         metalness: 0.02,
       });
+      railMat.userData.pbrSlot = 'dark_wood';
 
       const postCountPerSide = numBays + 1;
       const postPtsLeft = [];
@@ -3499,6 +3892,7 @@
         roughness: 0.85,
         side: THREE.DoubleSide,
       });
+      leafMat.userData.pbrSlot = 'leaf_cutout';
       const leafCount = 190;
       const leafInst = new THREE.InstancedMesh(leafShape, leafMat, leafCount);
       leafInst.receiveShadow = true;
@@ -3620,6 +4014,7 @@
         roughness: 0.92,
         metalness: 0.02,
       });
+      wallMat.userData.pbrSlot = 'stone_wall';
       wallMat.map.repeat.set(12.5, 1.0);
       wallMat.normalMap.repeat.set(12.5, 1.0);
       wallMat.roughnessMap.repeat.set(12.5, 1.0);
@@ -3681,6 +4076,7 @@
       lowWallMat.normalMap.repeat.set(5.5, 0.45);
       lowWallMat.map.needsUpdate = true;
       lowWallMat.normalMap.needsUpdate = true;
+      lowWallMat.userData.pbrSlot = 'stone_wall';
 
       const trailWallGeo = new THREE.BoxGeometry(0.75, 1.15, 21.0);
       const trailWallMesh = new THREE.Mesh(trailWallGeo, lowWallMat);
@@ -3688,6 +4084,59 @@
       trailWallMesh.castShadow = true;
       trailWallMesh.receiveShadow = true;
       archGroup.add(trailWallMesh);
+
+      // Stepped Himalayan dry-stone wing-wall closing the Z=24..27.4 transition (fixes stretched dirt ramp in 163453.jpg!)
+      const wingMat = wallMat.clone();
+      wingMat.map = texStoneWall.map.clone();
+      wingMat.normalMap = texStoneWall.normalMap.clone();
+      wingMat.map.repeat.set(1.6, 0.85);
+      wingMat.normalMap.repeat.set(1.6, 0.85);
+      wingMat.map.needsUpdate = true;
+      wingMat.normalMap.needsUpdate = true;
+      wingMat.userData.pbrSlot = 'stone_wall';
+      const wingSteps = [
+        { z: 24.45, x: 4.55, w: 1.75, h: 3.35, d: 1.15 },
+        { z: 25.45, x: 5.05, w: 1.55, h: 2.60, d: 1.15 },
+        { z: 26.45, x: 5.45, w: 1.25, h: 1.90, d: 1.15 },
+      ];
+      for (const ws of wingSteps) {
+        const g = new THREE.BoxGeometry(ws.w, ws.h, ws.d);
+        const m = new THREE.Mesh(g, wingMat);
+        m.position.set(ws.x, 0.65 + ws.h * 0.5, ws.z);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        archGroup.add(m);
+      }
+
+      // Flat weathered Himalayan slate coping capstones crowning the 3.5m retaining wall (Z=-22..+24)
+      const capRand = mulberry32(51209);
+      const capGeo = new THREE.BoxGeometry(0.92, 0.11, 0.58);
+      const capMat = new THREE.MeshStandardMaterial({
+        map: texRiverBoulder.map, normalMap: texRiverBoulder.normalMap, normalScale: new THREE.Vector2(0.85, 0.85),
+        color: 0xb6b9bc, roughness: 0.88, metalness: 0.02,
+      });
+      capMat.userData.pbrSlot = 'boulder';
+      const capCount = 76;
+      const capInst = new THREE.InstancedMesh(capGeo, capMat, capCount);
+      capInst.castShadow = true;
+      capInst.receiveShadow = true;
+      const capDummy = new THREE.Object3D();
+      const capCol = new THREE.Color();
+      for (let i = 0; i < capCount; i++) {
+        const cz = lerp(-21.7, 23.7, i / (capCount - 1));
+        const topX = retainingWallBaseX(cz) + 0.70;
+        capDummy.position.set(topX + 0.34, 4.26 + (capRand() - 0.5) * 0.02, cz);
+        capDummy.rotation.set((capRand() - 0.5) * 0.03, (capRand() - 0.5) * 0.06, -0.04 + (capRand() - 0.5) * 0.03);
+        capDummy.scale.set(lerp(0.95, 1.08, capRand()), lerp(0.85, 1.20, capRand()), lerp(0.96, 1.04, capRand()));
+        capDummy.updateMatrix();
+        capInst.setMatrixAt(i, capDummy.matrix);
+        const l = lerp(0.86, 1.12, capRand());
+        capCol.setRGB(l * 0.99, l, l * 1.02);
+        capInst.setColorAt(i, capCol);
+      }
+      capInst.instanceMatrix.needsUpdate = true;
+      capInst.instanceColor.needsUpdate = true;
+      archGroup.add(capInst);
 
       // River-side low stone bund wall immediately outside the boardwalk river railing (X = cx - 1.2m..-2.3m)
       const bundPos = [], bundUv = [], bundIdx = [];
@@ -3726,6 +4175,7 @@
       bundMat.normalMap.repeat.set(11, 0.45);
       bundMat.map.needsUpdate = true;
       bundMat.normalMap.needsUpdate = true;
+      bundMat.userData.pbrSlot = 'stone_wall';
       const bundMesh = new THREE.Mesh(bundGeo, bundMat);
       bundMesh.castShadow = true;
       bundMesh.receiveShadow = true;
@@ -3751,6 +4201,7 @@
         roughness: 0.94,
         metalness: 0.01,
       });
+      stoneMat.userData.pbrSlot = 'boulder';
       const totalProtruding = 280;
       const stoneInst = new THREE.InstancedMesh(stoneGeo, stoneMat, totalProtruding);
       stoneInst.castShadow = true;
@@ -3758,7 +4209,8 @@
 
       const dummy = new THREE.Object3D();
       const col = new THREE.Color();
-      const stonePalette = [0x929598, 0x7a8188, 0xa8a69f, 0x676b70, 0xb4b1a9, 0x88847c];
+      // Color-matched bright Himalayan granite/slate palette so 3D stones blend seamlessly into masonry courses
+      const stonePalette = [0xb2b6ba, 0x9aa1a8, 0xc2bfb8, 0x8a8f96, 0xcac6be, 0xa6a29a];
       let idx = 0;
 
       // 210 protruding cobbles on main 3.5m retaining wall (larger near bottom courses)
@@ -3770,7 +4222,7 @@
         const wallX = lerp(bx, bx + 0.70, (y - 0.42) / (4.24 - 0.42));
         const sc = lerp(1.32, 0.65, hFrac) * lerp(0.82, 1.20, rand());
 
-        dummy.position.set(wallX + 0.032, y, z);
+        dummy.position.set(wallX + 0.072, y, z);
         dummy.rotation.set((rand() - 0.5) * 0.35, (rand() - 0.5) * 0.30, -0.18 + (rand() - 0.5) * 0.22);
         dummy.scale.set(sc * 0.9, sc * 0.85, sc * lerp(0.95, 1.45, rand()));
         dummy.updateMatrix();
@@ -3856,18 +4308,32 @@
       cottage.position.set(cx, baseY, cz);
 
       const matStucco = new THREE.MeshStandardMaterial({ map: texStucco, color: 0xf0e7d6, roughness: 0.9 });
-      const matPlinth = new THREE.MeshStandardMaterial({ map: texStoneWall.map, normalMap: texStoneWall.normalMap, normalScale: new THREE.Vector2(0.95, 0.95), roughnessMap: texStoneWall.roughnessMap, color: 0xc2bab0, roughness: 0.92 });
+      matStucco.userData.pbrSlot = 'stucco';
+      // Properly tiled plinth stone maps (fixes horizontally smeared stone texture seen in 160910.jpg!)
+      const plinthMap = texStoneWall.map.clone();
+      const plinthNorm = texStoneWall.normalMap.clone();
+      const plinthRough = texStoneWall.roughnessMap.clone();
+      plinthMap.repeat.set(3.8, 0.85); plinthNorm.repeat.set(3.8, 0.85); plinthRough.repeat.set(3.8, 0.85);
+      plinthMap.needsUpdate = true; plinthNorm.needsUpdate = true; plinthRough.needsUpdate = true;
+      const matPlinth = new THREE.MeshStandardMaterial({
+        map: plinthMap, normalMap: plinthNorm, normalScale: new THREE.Vector2(1.0, 1.0),
+        roughnessMap: plinthRough, color: 0xc9c2b8, roughness: 0.90,
+      });
+      matPlinth.userData.pbrSlot = 'stone_wall';
       const matTimber = new THREE.MeshStandardMaterial({ map: texDarkWood.map, normalMap: texDarkWood.normalMap, normalScale: new THREE.Vector2(0.85, 0.85), color: 0x5c3e2e, roughness: 0.85 });
+      matTimber.userData.pbrSlot = 'dark_wood';
       const matGlass  = new THREE.MeshStandardMaterial({
-        color: 0x263544,
+        map: texCottageWindow,
+        color: 0xd8d2c8,
         emissive: new THREE.Color(0xff9c42),
         emissiveIntensity: 0.0,
-        roughness: 0.18,
-        metalness: 0.55,
+        roughness: 0.10,
+        metalness: 0.25,
       });
       matGlass.userData.maxEmissive = 1.6;
       duskEmissiveMaterials.push(matGlass);
       const matRoof   = new THREE.MeshStandardMaterial({ map: texRoofDark.map, normalMap: texRoofDark.normalMap, normalScale: new THREE.Vector2(0.95, 0.95), roughness: 0.62, metalness: 0.28 });
+      matRoof.userData.pbrSlot = 'roof_dark';
 
       // 1) Ground / plinth level (X recessed slightly back from balcony front)
       const groundFloor = new THREE.Mesh(new THREE.BoxGeometry(6.6, 2.5, 12.2), matPlinth);
@@ -3908,6 +4374,13 @@
       // Horizontal timber fascia / lintel beams wrapping upper story
       addBox(7.25, 0.22, 12.35, 0, 2.56, 0);
       addBox(7.25, 0.22, 12.35, 0, 5.62, 0);
+      // Authentic Kullu Kath-Kuni horizontal deodar tie-beams laced through the stone plinth
+      addBox(6.74, 0.14, 12.34, 0.25, 0.82, 0);
+      addBox(6.74, 0.14, 12.34, 0.25, 1.72, 0);
+      // Plinth corner timber quoins
+      for (const px of [-3.06, 3.55]) {
+        for (const pz of [-6.12, 6.12]) addBox(0.24, 2.52, 0.24, px, 1.26, pz);
+      }
       // Corner timber posts on stucco body
       for (const px of [-1.96, 3.55]) {
         for (const pz of [-6.12, 6.12]) {
@@ -3953,16 +4426,21 @@
       // Dark-framed multi-pane windows along the veranda wall & lower plinth
       const glassGeos = [];
       const addWindow = (wx, wy, wz, winW, winH) => {
-        const g = new THREE.BoxGeometry(0.08, winH, winW);
-        g.translate(wx, wy, wz);
+        // Recessed interior window plane with detailed muntins & curtains
+        const g = new THREE.PlaneGeometry(winW, winH);
+        g.rotateY(-Math.PI * 0.5);
+        g.translate(wx - 0.045, wy, wz);
         glassGeos.push(g);
-        // Outer timber frame + center mullions
-        addBox(0.14, 0.10, winW + 0.16, wx - 0.02, wy + winH * 0.5, wz);
-        addBox(0.14, 0.10, winW + 0.16, wx - 0.02, wy - winH * 0.5, wz);
-        addBox(0.14, winH + 0.1, 0.10, wx - 0.02, wy, wz - winW * 0.5);
-        addBox(0.14, winH + 0.1, 0.10, wx - 0.02, wy, wz + winW * 0.5);
-        addBox(0.12, winH, 0.06, wx - 0.03, wy, wz);
-        addBox(0.12, 0.06, winW, wx - 0.03, wy, wz);
+        // Deep timber jambs, projecting stone/wood sill, and overhanging rain-hood lintel
+        addBox(0.24, 0.12, winW + 0.28, wx - 0.07, wy + winH * 0.5 + 0.04, wz);
+        addBox(0.26, 0.10, winW + 0.26, wx - 0.08, wy - winH * 0.5 - 0.03, wz);
+        addBox(0.18, winH + 0.12, 0.11, wx - 0.05, wy, wz - winW * 0.5 - 0.02);
+        addBox(0.18, winH + 0.12, 0.11, wx - 0.05, wy, wz + winW * 0.5 + 0.02);
+        addBox(0.12, winH, 0.06, wx - 0.06, wy, wz);
+        addBox(0.12, 0.055, winW, wx - 0.06, wy, wz);
+        // Decorative timber shutter trim flanking outer jambs
+        addBox(0.06, winH, 0.18, wx - 0.06, wy, wz - winW * 0.5 - 0.16);
+        addBox(0.06, winH, 0.18, wx - 0.06, wy, wz + winW * 0.5 + 0.16);
       };
       for (const wz of [-4.4, -1.5, 1.5, 4.4]) {
         addWindow(-1.97, 4.25, wz, 1.45, 1.55);
@@ -3970,6 +4448,11 @@
       for (const wz of [-3.8, 0.0, 3.8]) {
         addWindow(-3.06, 1.35, wz, 1.25, 1.15);
       }
+      // Handcrafted timber veranda bench on the upper river-view balcony
+      addBox(0.52, 0.06, 1.85, -2.55, 3.04, 2.2);
+      addBox(0.06, 0.46, 1.85, -2.28, 3.30, 2.2);
+      addBox(0.46, 0.44, 0.08, -2.55, 2.82, 1.45);
+      addBox(0.46, 0.44, 0.08, -2.55, 2.82, 2.95);
 
       const timberMesh = new THREE.Mesh(mergeGeometriesSimple(timberGeos), matTimber);
       timberMesh.castShadow = true;
@@ -4001,6 +4484,18 @@
       dormerWall.position.set(-3.45, 6.22, 0);
       cottage.add(dormerWall);
 
+      // Rustic dark-iron Himalayan woodstove chimney flue + rain cap on pitched roof
+      const matChimney = new THREE.MeshStandardMaterial({ color: 0x2a292b, roughness: 0.55, metalness: 0.68 });
+      const fluePipe = new THREE.CylinderGeometry(0.14, 0.16, 1.75, 10);
+      fluePipe.translate(1.35, 8.25, -2.2);
+      const flueCollar = new THREE.CylinderGeometry(0.24, 0.28, 0.24, 10);
+      flueCollar.translate(1.35, 7.55, -2.2);
+      const flueCap = new THREE.ConeGeometry(0.32, 0.22, 10);
+      flueCap.translate(1.35, 9.28, -2.2);
+      const chimneyMesh = new THREE.Mesh(mergeGeometriesSimple([fluePipe, flueCollar, flueCap]), matChimney);
+      chimneyMesh.castShadow = true;
+      cottage.add(chimneyMesh);
+
       archGroup.add(cottage);
     }
     buildHeroCottage();
@@ -4008,6 +4503,16 @@
     // 7D. Signature Pastel Rose-Pink Roofed Neighboring Cottages / Pavilions (North & South of Hero Cottage)
     function buildPinkRoofNeighbors() {
       const matWall = new THREE.MeshStandardMaterial({ map: texStucco, color: 0xeee6dc, roughness: 0.92 });
+      matWall.userData.pbrSlot = 'stucco';
+      const nPlinthMap = texStoneWall.map.clone();
+      const nPlinthNorm = texStoneWall.normalMap.clone();
+      nPlinthMap.repeat.set(2.4, 0.55); nPlinthNorm.repeat.set(2.4, 0.55);
+      nPlinthMap.needsUpdate = true; nPlinthNorm.needsUpdate = true;
+      const matStoneBase = new THREE.MeshStandardMaterial({
+        map: nPlinthMap, normalMap: nPlinthNorm, normalScale: new THREE.Vector2(0.95, 0.95),
+        color: 0xc2bbb0, roughness: 0.92,
+      });
+      matStoneBase.userData.pbrSlot = 'stone_wall';
       const matPinkRoof = new THREE.MeshStandardMaterial({
         map: texRoofPink.map,
         normalMap: texRoofPink.normalMap,
@@ -4015,26 +4520,47 @@
         roughness: 0.58,
         metalness: 0.22,
       });
-      const matPinkFascia = new THREE.MeshStandardMaterial({ color: 0xe39cb0, roughness: 0.72 });
-      const matTrim = new THREE.MeshStandardMaterial({ color: 0x5c3e32, roughness: 0.85 });
+      matPinkRoof.userData.pbrSlot = 'roof_pink';
+      const matPinkFascia = new THREE.MeshStandardMaterial({ color: 0xd992a6, roughness: 0.72 });
+      const matTrim = new THREE.MeshStandardMaterial({
+        map: texDarkWood.map, normalMap: texDarkWood.normalMap, normalScale: new THREE.Vector2(0.85, 0.85),
+        color: 0x5b3d2d, roughness: 0.84,
+      });
+      matTrim.userData.pbrSlot = 'dark_wood';
+      const matWinGlass = new THREE.MeshStandardMaterial({
+        map: texCottageWindow, color: 0xd8d2c8,
+        emissive: new THREE.Color(0xffa048), emissiveIntensity: 0.0,
+        roughness: 0.12, metalness: 0.22,
+      });
+      matWinGlass.userData.maxEmissive = 1.4;
+      duskEmissiveMaterials.push(matWinGlass);
 
       const addPinkStructure = (x, y, z, w, h, d, ridgeH, rotY = 0) => {
         const grp = new THREE.Group();
         grp.position.set(x, y, z);
         grp.rotation.y = rotY;
 
-        const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), matWall);
-        body.position.y = h * 0.5;
+        // 1) Dry-stone Himachali foundation plinth + upper lime-stucco wall
+        const plinthH = 0.92;
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, plinthH, d + 0.16), matStoneBase);
+        plinth.position.y = plinthH * 0.5;
+        plinth.castShadow = true;
+        plinth.receiveShadow = true;
+        grp.add(plinth);
+
+        const upperH = h - plinthH;
+        const body = new THREE.Mesh(new THREE.BoxGeometry(w, upperH, d), matWall);
+        body.position.y = plinthH + upperH * 0.5;
         body.castShadow = true;
         body.receiveShadow = true;
         grp.add(body);
 
-        // Pink-painted eaves / fascia band directly under roof
-        const fascia = new THREE.Mesh(new THREE.BoxGeometry(w + 0.9, 0.22, d + 0.9), matPinkFascia);
-        fascia.position.y = h - 0.05;
+        // 2) Pink-painted eaves fascia + subtle wooden cornice under-soffit
+        const fascia = new THREE.Mesh(new THREE.BoxGeometry(w + 0.95, 0.18, d + 0.95), matPinkFascia);
+        fascia.position.y = h - 0.04;
         grp.add(fascia);
 
-        // Gable ends
+        // 3) Gable ends with timber decorative bargeboards & attic louver vent
         const gTri = createGableEndTriangle(w, ridgeH, 0.22);
         for (const s of [-1, 1]) {
           const gm = new THREE.Mesh(gTri, matWall);
@@ -4042,7 +4568,7 @@
           grp.add(gm);
         }
 
-        // Distinctive pastel rose-pink corrugated metal pitched roof
+        // 4) Distinctive pastel rose-pink corrugated metal pitched roof
         const roofGeo = createGabledRoofGeometry(w, d, ridgeH, 0.62);
         const roof = new THREE.Mesh(roofGeo, matPinkRoof);
         roof.position.y = h;
@@ -4050,10 +4576,64 @@
         roof.receiveShadow = true;
         grp.add(roof);
 
-        // Simple timber window trim facing boardwalk
-        const win = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.05, 1.3), matTrim);
-        win.position.set(-w * 0.5 - 0.02, h * 0.55, 0);
-        grp.add(win);
+        // 5) Detailed Kath-Kuni timber framing, exposed rafters, gable vents & multi-pane windows
+        const trimGeos = [];
+        const glassGeos = [];
+        const pushBox = (bw, bh, bd, bx, by, bz) => {
+          const g = new THREE.BoxGeometry(bw, bh, bd);
+          g.translate(bx, by, bz);
+          trimGeos.push(g);
+        };
+        // Horizontal timber tie-beams at plinth cap & eaves + 4 corner pilasters
+        pushBox(w + 0.24, 0.14, d + 0.24, 0, plinthH + 0.04, 0);
+        pushBox(w + 0.18, 0.14, d + 0.18, 0, h - 0.16, 0);
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            pushBox(0.16, upperH, 0.16, sx * (w * 0.5 + 0.02), plinthH + upperH * 0.5, sz * (d * 0.5 + 0.02));
+          }
+        }
+        // Exposed timber rafter tails under overhanging eaves
+        const rCount = Math.max(4, Math.round(d / 0.85));
+        for (let ri = 0; ri <= rCount; ri++) {
+          const rz = lerp(-d * 0.48, d * 0.48, ri / rCount);
+          pushBox(w + 1.12, 0.09, 0.08, 0, h - 0.11, rz);
+        }
+        // Multi-pane framed windows with projecting sills & hoods on river-facing (-X) & gable sides
+        const addDetailWin = (wx, wy, wz, ww, wh, rotYWin) => {
+          const pg = new THREE.PlaneGeometry(ww, wh);
+          pg.rotateY(rotYWin);
+          pg.translate(wx, wy, wz);
+          glassGeos.push(pg);
+          const isXFace = Math.abs(rotYWin) > 0.5;
+          if (isXFace) {
+            pushBox(0.18, 0.10, ww + 0.24, wx - 0.02, wy + wh * 0.5 + 0.03, wz);
+            pushBox(0.20, 0.09, ww + 0.22, wx - 0.03, wy - wh * 0.5 - 0.03, wz);
+            pushBox(0.14, wh + 0.1, 0.09, wx - 0.01, wy, wz - ww * 0.5 - 0.02);
+            pushBox(0.14, wh + 0.1, 0.09, wx - 0.01, wy, wz + ww * 0.5 + 0.02);
+          } else {
+            pushBox(ww + 0.24, 0.10, 0.18, wx, wy + wh * 0.5 + 0.03, wz);
+            pushBox(ww + 0.22, 0.09, 0.20, wx, wy - wh * 0.5 - 0.03, wz);
+            pushBox(0.09, wh + 0.1, 0.14, wx - ww * 0.5 - 0.02, wy, wz);
+            pushBox(0.09, wh + 0.1, 0.14, wx + ww * 0.5 + 0.02, wy, wz);
+          }
+        };
+        const winY = plinthH + upperH * 0.54;
+        if (d > 5.0) {
+          addDetailWin(-w * 0.5 - 0.03, winY, -d * 0.24, 1.15, 1.08, -Math.PI * 0.5);
+          addDetailWin(-w * 0.5 - 0.03, winY,  d * 0.24, 1.15, 1.08, -Math.PI * 0.5);
+        } else {
+          addDetailWin(-w * 0.5 - 0.03, winY, 0, 1.25, 1.08, -Math.PI * 0.5);
+        }
+        // Small framed window on visible south gable wall
+        addDetailWin(0, winY, -d * 0.5 - 0.03, 1.05, 0.98, Math.PI);
+        // Attic timber vent in gable peak
+        pushBox(0.55, 0.42, 0.14, 0, h + ridgeH * 0.42, -d * 0.5 - 0.05);
+
+        const trimMesh = new THREE.Mesh(mergeGeometriesSimple(trimGeos), matTrim);
+        trimMesh.castShadow = true;
+        trimMesh.receiveShadow = true;
+        grp.add(trimMesh);
+        grp.add(new THREE.Mesh(mergeGeometriesSimple(glassGeos), matWinGlass));
 
         archGroup.add(grp);
       };
@@ -4118,7 +4698,7 @@
       const matTmp = new THREE.Matrix4();
 
       // Build a tapered, organically fluted hero poplar trunk with 3D sculpted root buttresses
-      const buildBentTrunk = (bx, by, bz, rBot, rTop, height, leanX, leanZ, radialSegs = 13, heightSegs = 13) => {
+      const buildBentTrunk = (bx, by, bz, rBot, rTop, height, leanX, leanZ, isSapling = false, radialSegs = 13, heightSegs = 13) => {
         const geo = new THREE.CylinderGeometry(rTop, rBot, height, radialSegs, heightSegs, false);
         geo.translate(0, height * 0.5, 0);
         const pos = geo.attributes.position;
@@ -4137,10 +4717,10 @@
           const flare = 1.0 + 0.68 * buttressLobe * Math.pow(Math.max(0, 1.0 - t * 5.0), 2.2);
           vx *= flare * organic;
           vz *= flare * organic;
-          // Subtle organic trunk bow + directional river lean
-          const archCurve = 0.58 + 0.42 * t;
-          const bowX = leanX * vy * archCurve + Math.sin(t * Math.PI + bendPhase) * 0.16;
-          const bowZ = leanZ * vy * archCurve + Math.cos(t * Math.PI + bendPhase) * 0.12;
+          // Graceful progressive arch for riverside saplings; subtle organic bow for giant poplars
+          const archCurve = isSapling ? (0.18 + 0.92 * t * t) : (0.58 + 0.42 * t);
+          const bowX = leanX * vy * archCurve + Math.sin(t * Math.PI + bendPhase) * (isSapling ? 0.24 : 0.16);
+          const bowZ = leanZ * vy * archCurve + Math.cos(t * Math.PI + bendPhase) * (isSapling ? 0.18 : 0.12);
           pos.setXYZ(i, vx + bx + bowX, vy + by, vz + bz + bowZ);
 
           // Damp mossy root flare -> rough mid-bark -> smoother pale ash-grey upper trunk (matches 192256)
@@ -4163,7 +4743,7 @@
         const tz = tr.z + fr.rz * latOffset;
         const ty = getTerrainHeight(tx, tz) - 0.35;
 
-        allGeos.push(buildBentTrunk(tx, ty, tz, tr.r, tr.r * 0.24, tr.h, tr.lx, tr.lz));
+        allGeos.push(buildBentTrunk(tx, ty, tz, tr.r, tr.r * 0.24, tr.h, tr.lx, tr.lz, Boolean(tr.sapling)));
 
         // Recursive 3-tier autumn poplar branching (primary boughs -> forks -> lacy bare twigs)
         const addBranch = (p0, p1, rBase, rTip, radialSegs = 4) => {
@@ -4198,7 +4778,7 @@
         for (let k = 0; k < limbCount; k++) {
           const frac = lerp(tr.sapling ? 0.42 : 0.34, 0.93, k / (limbCount - 1)) + (rand() - 0.5) * 0.035;
           const ly = ty + tr.h * frac;
-          const archCurve = 0.58 + 0.42 * frac;
+          const archCurve = tr.sapling ? (0.18 + 0.92 * frac * frac) : (0.58 + 0.42 * frac);
           const lStartX = tx + tr.lx * (tr.h * frac) * archCurve;
           const lStartZ = tz + tr.lz * (tr.h * frac) * archCurve;
           const az = (k * 2.39996) + rand() * 0.6; // golden angle spread
@@ -4289,8 +4869,9 @@
 
         // Natural 2-3 forked upper crown leaders so tall poplar trunks taper organically into the sky (192256)
         const topY = ty + tr.h * 0.95;
-        const topX = tx + tr.lx * (tr.h * 0.95);
-        const topZ = tz + tr.lz * (tr.h * 0.95);
+        const topArch = tr.sapling ? (0.18 + 0.92 * 0.95 * 0.95) : (0.58 + 0.42 * 0.95);
+        const topX = tx + tr.lx * (tr.h * 0.95) * topArch;
+        const topZ = tz + tr.lz * (tr.h * 0.95) * topArch;
         const leaderN = tr.sapling ? 2 : 3;
         for (let ld = 0; ld < leaderN; ld++) {
           const lAz = (ld / leaderN) * Math.PI * 2 + rand() * 0.8;
@@ -4322,6 +4903,8 @@
         roughness: 0.96,
         metalness: 0.0,
       });
+      barkMat.userData.pbrSlot = 'bark';
+      barkMat.userData.roamerHeroBark = { heightTex: texBark.bumpMap, scale: 0.042 };
       const treeMesh = new THREE.Mesh(mergedTrees, barkMat);
       treeMesh.castShadow = true;
       treeMesh.receiveShadow = true;
@@ -4371,6 +4954,7 @@
         roughness: 0.72,
         metalness: 0.0,
       });
+      sprigMat.userData.pbrSlot = 'autumn_sprig';
       sprigMat.userData.roamerFoliage = {
         windAmp: 0.085,
         anchorMode: 0.0,
@@ -4424,6 +5008,7 @@
         roughness: 0.90,
         metalness: 0.0,
       });
+      twigMat.userData.pbrSlot = 'twig_spray';
       twigMat.userData.roamerFoliage = {
         windAmp: 0.095,
         anchorMode: 0.0,
@@ -4552,6 +5137,7 @@
         color: 0xa99f92,
         roughness: 0.90,
       });
+      woodMat.userData.pbrSlot = 'bark';
       woodMat.userData.roamerWetShore = { waterY: BOARDWALK.waterY, darken: 0.85, sheen: 0.58, contactAO: 0.0 };
       const mesh = new THREE.Mesh(mergeGeometriesSimple(logGeos), woodMat);
       mesh.castShadow = true;
@@ -4590,6 +5176,7 @@
         roughness: 0.90,
         metalness: 0.0,
       });
+      tuftMat.userData.pbrSlot = 'scrub_grass';
       tuftMat.userData.roamerFoliage = {
         windAmp: 0.105,
         anchorMode: 1.0, // uv.y^2 pins roots cleanly into soil/cobbles
@@ -4602,6 +5189,7 @@
       const count = 460;
       const inst = new THREE.InstancedMesh(tuftGeo, tuftMat, count);
       inst.receiveShadow = true;
+      inst.userData.skipReflection = true;
 
       const dummy = new THREE.Object3D();
       const col = new THREE.Color();
@@ -4682,6 +5270,7 @@
         metalness: 0.0,
         side: THREE.DoubleSide,
       });
+      leafMat.userData.pbrSlot = 'leaf_cutout';
       // Static ground-leaf RAGE light transport (windAmp=0 keeps leaves pinned; catches warm sunlight & dry-leaf sheen)
       leafMat.userData.roamerFoliage = {
         windAmp: 0.0,
@@ -4694,6 +5283,7 @@
       const count = 2600;
       const inst = new THREE.InstancedMesh(cuppedLeafGeo, leafMat, count);
       inst.receiveShadow = true;
+      inst.userData.skipReflection = true;
 
       const dummy = new THREE.Object3D();
       const col = new THREE.Color();
@@ -4767,8 +5357,10 @@
         metalness: 0.0,
         side: THREE.DoubleSide,
       });
+      mat.userData.pbrSlot = 'leaf_cutout';
       const inst = new THREE.InstancedMesh(cuppedLeafGeo, mat, count);
       const col = new THREE.Color();
+      inst.userData.skipReflection = true;
       const leafPal = [0xf0d672, 0xdcb04a, 0xc7893c, 0xe4c462];
       const particles = [];
 
@@ -4792,6 +5384,7 @@
 
       const dummy = new THREE.Object3D();
       return {
+        mesh: inst,
         update(t, dt, windDir) {
           const wx = windDir ? windDir.x * 26.0 : 0.45;
           const wz = windDir ? windDir.y * 26.0 : 0.20;
@@ -4832,6 +5425,11 @@
       bounceLight,
       twilightLight,
       duskEmissiveMaterials,
+      ultraHDR: true,
+      sampleValleyY: sampleFullValleyY,
+      valleyGroup,
+      forestRefs,
+      mountainMeshes,
     })
       .then((sky) => {
         roamerSky = sky;
@@ -4947,6 +5545,7 @@
       const eul = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
       player.yaw = eul.y;
       player.pitch = clamp(eul.x, -1.42, 1.42);
+      if (roamerSky?.resetTemporal) roamerSky.resetTemporal();
 
       camBtns.forEach((b, bi) => b.classList.toggle('active', bi === idx));
       showToast(`View: ${p.name}`);
@@ -4985,6 +5584,13 @@
       btn.classList.toggle('active', playing);
       btn.textContent = playing ? 'Pause Cycle (P)' : 'Play Cycle (P)';
       showToast(playing ? 'Day -> V-Notch Sunset -> Night Cycle Playing' : 'Time-of-Day Cycle Paused');
+    }
+
+    function toggleLensDof() {
+      if (!roamerSky?.toggleDof) return;
+      const on = roamerSky.toggleDof();
+      document.getElementById('btn-dof').classList.toggle('active', on);
+      showToast(on ? 'Cinema Autofocus Depth-of-Field ON (35mm Bokeh)' : 'Depth-of-Field OFF (Full Sharpness)');
     }
 
     // Phase 5 Procedural Web Audio Ambient Soundscape (Beas River Rapids + Valley Wind, zero assets)
@@ -5062,6 +5668,7 @@
       if (code === 'KeyG') toggleVNotchSunset();
       if (code === 'KeyP') toggleTimeCycle();
       if (code === 'KeyA') toggleAmbientAudio();
+      if (code === 'KeyB') toggleLensDof();
       if (code >= 'Digit1' && code <= 'Digit5') applyPreset(Number(code.slice(5)) - 1);
     });
     window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -5119,6 +5726,7 @@
     document.getElementById('btn-sunset').addEventListener('click', toggleVNotchSunset);
     document.getElementById('btn-cycle').addEventListener('click', toggleTimeCycle);
     document.getElementById('btn-audio').addEventListener('click', toggleAmbientAudio);
+    document.getElementById('btn-dof').addEventListener('click', toggleLensDof);
     camBtns.forEach((b) => b.addEventListener('click', () => applyPreset(Number(b.dataset.preset))));
 
     // Mobile Touch Movement Pad
@@ -5140,6 +5748,7 @@
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
+      if (roamerSky) roamerSky.resize(window.innerWidth, window.innerHeight);
     });
 
     // =========================================================================
@@ -5231,7 +5840,9 @@
       fallingLeaves.update(elapsed, dt, roamerSky?.uniforms?.uWindDir?.value);
 
       if (roamerSky) roamerSky.update(elapsed, dt);
-      renderer.render(scene, camera);
+      if (!roamerSky || !roamerSky.render(dt)) {
+        renderer.render(scene, camera);
+      }
 
       // Update compact telemetry twice per second
       fpsFrames++;
@@ -5239,8 +5850,9 @@
       if (fpsAccum >= 0.45) {
         elFps.textContent = Math.round(fpsFrames / fpsAccum);
         elMs.textContent = `${((fpsAccum / fpsFrames) * 1000).toFixed(1)}ms`;
-        elDraws.textContent = renderer.info.render.calls;
-        elTris.textContent = `${(renderer.info.render.triangles / 1000).toFixed(1)}k`;
+        const st = roamerSky?.hdrComposer?.sceneStats;
+        elDraws.textContent = st ? st.calls : renderer.info.render.calls;
+        elTris.textContent = `${(((st ? st.triangles : renderer.info.render.triangles)) / 1000).toFixed(1)}k`;
         elPos.textContent = `${player.pos.x.toFixed(1)}, ${player.pos.y.toFixed(1)}, ${player.pos.z.toFixed(1)}`;
         fpsFrames = 0;
         fpsAccum = 0;
