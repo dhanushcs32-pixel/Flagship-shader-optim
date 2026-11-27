@@ -1,0 +1,21 @@
+{
+  "width": 256,
+  "height": 256,
+  "dtype": "float32",
+  "endianness": "little",
+  "layout": "row_major_z_then_x",
+  "bounds": {
+    "xMin": -1960.0,
+    "xMax": 920.0,
+    "zMin": -760.0,
+    "zMax": 720.0,
+    "yMin": 0.0,
+    "yMax": 736.669
+  },
+  "binaryFile": "mountains_dem_256.bin",
+  "massifs": {
+    "west": "west_kullu_massif.glb",
+    "east": "east_kullu_massif.glb",
+    "backdrop": "pir_panjal_backdrop.glb"
+  }
+}
