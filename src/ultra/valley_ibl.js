@@ -46,7 +46,7 @@ void main() {
   vec3 horiz = mix(hLin, hwLin, clamp(warmBand * (0.45 + 0.55 * uSunsetFactor) + uSunsetFactor * 0.22, 0.0, 1.0));
   vec3 sky = mix(horiz, mLin, smoothstep(0.0, 0.36, elev));
   sky = mix(sky, zLin, smoothstep(0.22, 0.86, elev));
-  sky *= mix(1.25, 1.05, uSunsetFactor);
+  sky *= mix(1.08, 0.96, uSunsetFactor);
 
   // Physical solar specular lobe for wet rocks, water & metal roofs
   float sunDot = max(dot(rd, sun), 0.0);
@@ -62,8 +62,8 @@ void main() {
 
   // Lower hemisphere: glacial Beas turquoise on west (-X) + warm autumn foliage bounce on east (+X)
   float riverSide = smoothstep(0.3, -0.5, rd.x);
-  vec3 riverBounce = vec3(0.06, 0.15, 0.18) * (1.0 - uNightFactor * 0.88);
-  vec3 leafBounce  = max(bncLin * 0.45, vec3(0.09, 0.065, 0.032)) * (1.0 - uNightFactor * 0.90);
+  vec3 riverBounce = vec3(0.025, 0.068, 0.082) * (1.0 - uNightFactor * 0.88);
+  vec3 leafBounce  = max(bncLin * 0.24, vec3(0.045, 0.032, 0.018)) * (1.0 - uNightFactor * 0.90);
   vec3 lower = mix(leafBounce, riverBounce, riverSide * 0.65);
   lower = mix(horiz * 0.42, lower, smoothstep(0.0, -0.35, rd.y));
 
@@ -115,7 +115,7 @@ export function createValleyIBL(renderer, scene, cloudUniforms) {
         if (currentRT) currentRT.dispose();
         currentRT = nextRT;
         scene.environment = currentRT.texture;
-        scene.environmentIntensity = 0.62;
+        scene.environmentIntensity = 0.40;
     }
 
     return {

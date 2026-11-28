@@ -128,9 +128,9 @@ export function createOpticalBeasRiver({
     const hasFloatRT = renderer.capabilities.isWebGL2 && Boolean(gl.getExtension('EXT_color_buffer_float'));
     const reflType = hasFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType;
 
-    // 0.5x HDR planar reflection target (wave normals naturally soften high-frequency mirror details)
-    let rw = Math.max(2, Math.round(width * pixelRatio * 0.5));
-    let rh = Math.max(2, Math.round(height * pixelRatio * 0.5));
+    // 0.35x HDR planar reflection target (2x fewer reflected pixels/cloud steps; masked cleanly by wave ripple)
+    let rw = Math.max(2, Math.round(width * pixelRatio * 0.35));
+    let rh = Math.max(2, Math.round(height * pixelRatio * 0.35));
     const reflRT = new THREE.WebGLRenderTarget(rw, rh, {
         type: reflType,
         format: THREE.RGBAFormat,
@@ -151,6 +151,16 @@ export function createOpticalBeasRiver({
     const tmpTarget = new THREE.Vector3();
     const tmpFwd = new THREE.Vector3();
     const savedCamPos = new THREE.Vector3();
+    const savedCamU = new THREE.Vector3();
+    const riverBounds = new THREE.Box3(
+        new THREE.Vector3(-95.0, waterY - 2.0, -280.0),
+        new THREE.Vector3(15.0, waterY + 2.0, 480.0)
+    );
+    const frustum = new THREE.Frustum();
+    const projScreenMatrix = new THREE.Matrix4();
+    const lastReflPos = new THREE.Vector3(1e9, 1e9, 1e9);
+    const lastReflFwd = new THREE.Vector3(0, 0, 1);
+    let lastReflFrame = -99;
 
     const sharedKeys = [
         'uTime', 'uSunDir', 'uWindDir', 'uWindOffset',
@@ -160,7 +170,7 @@ export function createOpticalBeasRiver({
         'uSunColor', 'uCloudLit', 'uCloudUnderlit', 'uCloudShadow', 'uCloudRimColor',
         'uSunsetFactor', 'uNightFactor', 'uMoonDir',
         'uCloudPre0', 'uCloudPre1', 'uCloudPre2', 'uCloudPreM2',
-        'uSunLin', 'uSkyRiverAmbLin', 'uSkyHorizWarmLin',
+        'uSunLin', 'uSkyRiverAmbLin', 'uSkyHorizWarmLin', 'uRiverGlintLin', 'uRiverFoamLitLin',
     ];
 
     const uniforms = {
@@ -243,6 +253,8 @@ export function createOpticalBeasRiver({
       uniform vec3  uSunLin;
       uniform vec3  uSkyRiverAmbLin;
       uniform vec3  uSkyHorizWarmLin;
+      uniform vec3  uRiverGlintLin;
+      uniform vec3  uRiverFoamLitLin;
       uniform sampler2D uPlanarReflTex;
       uniform sampler2D uOpaqueColorTex;
       uniform sampler2D uOpaqueDepthTex;
@@ -259,10 +271,6 @@ export function createOpticalBeasRiver({
       varying vec4 vReflClip;
 
       ${cloudShadowChunk}
-
-      vec3 srgbToLin(vec3 c) {
-        return pow(max(c, vec3(0.0)), vec3(2.2));
-      }
 
       float linearizeDepth(float d) {
         float n = uCamNearFar.x;
@@ -328,7 +336,7 @@ export function createOpticalBeasRiver({
         vec2 nChop = mat2(0.866, -0.50, 0.50, 0.866) * nChopRaw;
         vec2 nCap  = wCap.xy * 2.0 - 1.0;
         vec2 nSlope = nMain * 0.44 + nChop * 0.36 + nCap * (0.22 * (1.0 - distAA * 0.70));
-        float chopGain = mix(0.82 + shallow * 0.20 + turb * 0.62 + bowWave * 0.55, 0.34, distAA);
+        float chopGain = mix(1.02 + shallow * 0.24 + turb * 0.78 + bowWave * 0.65, 0.42, distAA);
         vec3 N = normalize(vec3(nSlope.x * chopGain, 1.0, nSlope.y * chopGain));
         float hC = wMain.a * 0.46 + wChop.a * 0.34 + wCap.a * 0.20;
 
@@ -336,8 +344,6 @@ export function createOpticalBeasRiver({
         vec3 sun = normalize(uSunDir);
         vec3 moon = dot(uMoonDir, uMoonDir) > 1e-4 ? normalize(uMoonDir) : vec3(-0.415, 0.356, -0.837);
         float sunUp = smoothstep(-0.04, 0.06, sun.y) * (1.0 - uNightFactor * 0.94);
-        float cShadow = roamerCloudShadow(vWorldPos, sun, uCloudAltLow, uTime, uWindDir, uCloudScale, uCloudCover);
-        float shadAmp = clamp(uCloudShadowStrength * 1.15, 0.0, 0.85) * (1.0 - uNightFactor * 0.85);
         float mtnSunVis = 1.0;
         float canyonAO = 1.0;
         if (uValleyShadowEnabled > 0.5) {
@@ -348,6 +354,10 @@ export function createOpticalBeasRiver({
             canyonAO = vs.g;
           }
         }
+        float shadAmp = clamp(uCloudShadowStrength * 1.15, 0.0, 0.85) * (1.0 - uNightFactor * 0.85);
+        float cShadow = (sunUp > 0.005 && mtnSunVis > 0.01 && shadAmp > 0.005)
+          ? roamerCloudShadow(vWorldPos, sun, uCloudAltLow, uTime, uWindDir, uCloudScale, uCloudCover)
+          : 0.0;
         float directVis = mtnSunVis * (1.0 - cShadow * shadAmp);
 
         // 3. Exact DepthTexture Refraction, Submerged Boulders & 3D World-Space Caustics
@@ -392,16 +402,16 @@ export function createOpticalBeasRiver({
                       * (1.0 - distAA * 0.80);
         bedLin += uSunLin * caustic * 1.10 * sunUp * directVis;
 
-        // Crystal-clear glacial Himalayan Beas River transparency (reveals submerged cobble bed clearly!)
+        // Cold high-contrast glacial Beas River optics (clear cobble shallows -> deep dark slate-teal channel)
         float optPath = min(waterRayLen, vertDepth * 2.15 + 0.08);
-        vec3 transmittance = exp(-optPath * vec3(0.42, 0.19, 0.17));
+        vec3 transmittance = exp(-optPath * vec3(0.76, 0.38, 0.31));
         vec3 skyAmbientLin = uSkyRiverAmbLin * canyonAO;
-        vec3 siltBase = vec3(0.017, 0.056, 0.060) * mix(vec3(1.0), uSkyHorizWarmLin * 1.12, uSunsetFactor * 0.35);
-        vec3 siltScatter = siltBase * (0.44 + 0.56 * directVis) * (skyAmbientLin * 0.68 + uSunLin * (0.42 * sunUp))
-                         + vec3(0.002, 0.008, 0.010) * (1.0 - uNightFactor * 0.65);
+        vec3 siltBase = vec3(0.0075, 0.024, 0.028) * mix(vec3(1.0), uSkyHorizWarmLin * 1.10, uSunsetFactor * 0.32);
+        vec3 siltScatter = siltBase * (0.34 + 0.66 * directVis) * (skyAmbientLin * 0.58 + uSunLin * (0.38 * sunUp))
+                         + vec3(0.001, 0.0035, 0.0045) * (1.0 - uNightFactor * 0.72);
         float crestGlow = smoothstep(0.56, 0.90, hC) * (0.28 + 0.72 * turb) * sunUp * directVis;
         vec3 bodyCol = bedLin * transmittance + siltScatter * (1.0 - transmittance)
-                     + vec3(0.022, 0.095, 0.095) * crestGlow * 0.52;
+                     + vec3(0.010, 0.044, 0.048) * crestGlow * 0.45;
 
         // 4. Real Oblique-Clipped Planar Mirror Reflection (Mountains, Autumn Trees, Cottages & Volumetric Clouds!)
         vec2 reflUvBase = (vReflClip.xy / max(vReflClip.w, 1e-4)) * 0.5 + 0.5;
@@ -420,7 +430,7 @@ export function createOpticalBeasRiver({
         float fresnel = 0.02 + 0.98 * (f2 * f2 * f1);
         // Keep shallow margins ultra-transparent so cobbles shine right through the waterline
         float shoreBlend = smoothstep(0.0, 0.14, vertDepth);
-        vec3 waterCol = mix(bodyCol, envRefl, clamp(fresnel * 0.84 * shoreBlend, 0.0, 0.86));
+        vec3 waterCol = mix(bodyCol, envRefl * mix(0.76, 1.0, directVis), clamp(fresnel * 0.92 * shoreBlend, 0.0, 0.92));
 
         // 5. Linear-HDR Sparkling Sun & Moon Glitter Trail (blooms naturally through AgX!)
         vec3 Hsun = normalize(sun + V);
@@ -428,8 +438,7 @@ export function createOpticalBeasRiver({
         float specPow = mix(320.0, 64.0, distAA);
         float tightGlint = pow(max(ndh, 1e-4), specPow) * mix(3.8, 1.1, distAA);
         float broadPath  = pow(max(ndh, 1e-4), mix(36.0, 16.0, uSunsetFactor)) * (0.18 + 0.72 * uSunsetFactor);
-        vec3 glintLin = srgbToLin(mix(uSunColor, uCloudRimColor, uSunsetFactor * 0.55));
-        waterCol += glintLin * (tightGlint + broadPath) * sunUp * directVis * shoreBlend;
+        waterCol += uRiverGlintLin * (tightGlint + broadPath) * sunUp * directVis * shoreBlend;
 
         float moonUp = smoothstep(0.02, 0.16, moon.y) * smoothstep(0.28, 0.82, uNightFactor);
         if (moonUp > 0.01) {
@@ -441,12 +450,13 @@ export function createOpticalBeasRiver({
 
         // 6. Organic Churning Beas River Whitewater Riffles + Lacy Rock Collars (matches image_8aa3f6!)
         float foamWeb = wMain.b * 0.48 + wChop.b * 0.34 + wCap.b * 0.18;
-        float lacyWeb = pow(clamp(foamWeb, 0.0, 1.0), 1.65);
-        // Macro organic whitewater rapid shoal patches flowing downstream across mid-channel
-        float rapidPatch = roamerSimplex2D(flowCoord * vec2(0.085, 0.055) + vec2(0.0, uTime * 0.32)) * 0.62
-                         + roamerSimplex2D(flowCoord * vec2(0.18, 0.13) + vec2(uTime * 0.08, uTime * 0.54)) * 0.38;
+        float fw = clamp(foamWeb, 0.0, 1.0);
+        float lacyWeb = fw * sqrt(fw);
+        // Macro organic whitewater rapid shoal patches via cached water-height map (replaces 2x Simplex2D)
+        float rapidPatch = texture2D(uWaterNormTex, flowCoord * vec2(0.022, 0.014) + vec2(0.0, uTime * 0.08)).a * 0.62
+                         + texture2D(uWaterNormTex, flowCoord * vec2(0.048, 0.035) + vec2(uTime * 0.02, uTime * 0.14)).a * 0.38;
         float shoalBand = smoothstep(0.20, 0.55, vertDepth) * (1.0 - smoothstep(1.35, 2.20, vertDepth) * 0.35);
-        float rapidWhitewater = smoothstep(0.56, 0.84, rapidPatch * 0.62 + hC * 0.24 + lacyWeb * 0.38) * shoalBand;
+        float rapidWhitewater = smoothstep(0.54, 0.78, rapidPatch * 0.58 + hC * 0.26 + lacyWeb * 0.44) * shoalBand;
 
         // Subtle broken cobble-edge foam (no solid white stripe along beach!)
         float contactDepth = 1.0 - smoothstep(0.01, 0.09, vertDepth);
@@ -456,9 +466,8 @@ export function createOpticalBeasRiver({
         float wakeLace   = smoothstep(0.46, 0.84, wakeMask * 0.72 + lacyWeb * 0.76) * smoothstep(0.12, 0.38, wakeMask);
         float foam = clamp(max(max(contactFoam * 0.65, bowSplash * 0.82), max(wakeLace * 0.70, rapidWhitewater * 0.88)), 0.0, 0.92);
 
-        vec3 foamLitLin = srgbToLin(mix(mix(vec3(0.88, 0.91, 0.94), uCloudLit, 0.52), mix(uCloudUnderlit, uCloudRimColor, 0.45), uSunsetFactor * 0.72));
         vec3 foamShadLin = skyAmbientLin * 0.52 + vec3(0.015, 0.022, 0.036);
-        vec3 foamCol = mix(foamShadLin, foamLitLin * 1.18, 0.22 + 0.78 * directVis * sunUp);
+        vec3 foamCol = mix(foamShadLin, uRiverFoamLitLin * 1.18, 0.22 + 0.78 * directVis * sunUp);
         foamCol = mix(foamCol, vec3(0.04, 0.06, 0.11), uNightFactor * 0.88);
         waterCol = mix(waterCol, foamCol, foam * 0.85 * smoothstep(0.004, 0.028, vertDepth));
 
@@ -521,8 +530,10 @@ export function createOpticalBeasRiver({
         }
     }
 
-    // Track clutter meshes skipped in reflection pass for extra GPU speed
+    // Cached list of meshes skipped in reflection pass (re-scanned periodically to pick up async GLBs)
+    const cachedSkipRefl = [];
     const skippedMeshes = [];
+    let reflScanCountdown = 0;
 
     return {
         material: riverMat,
@@ -534,29 +545,54 @@ export function createOpticalBeasRiver({
             riverMat.uniforms.uCamNearFar.value.set(near, far);
         },
         resize(newW, newH, newPR = 1) {
-            rw = Math.max(2, Math.round(newW * newPR * 0.5));
-            rh = Math.max(2, Math.round(newH * newPR * 0.5));
+            rw = Math.max(2, Math.round(newW * newPR * 0.35));
+            rh = Math.max(2, Math.round(newH * newPR * 0.35));
             reflRT.setSize(rw, rh);
+            lastReflFrame = -99;
         },
-        renderReflection(mainCamera, domeMesh = null) {
+        renderReflection(mainCamera, domeMesh = null, frameIndex = 0) {
             if (mainCamera.position.y <= waterY + 0.02) return;
+
+            // 1. Frustum cull: skip entire reflection render if the Beas River channel is off-screen
+            projScreenMatrix.multiplyMatrices(mainCamera.projectionMatrix, mainCamera.matrixWorldInverse);
+            frustum.setFromProjectionMatrix(projScreenMatrix);
+            if (!frustum.intersectsBox(riverBounds)) return;
+
+            // 2. Motion-adaptive throttle: render every 2nd frame when camera is slow/idle, every frame when panning
+            mainCamera.getWorldDirection(tmpFwd);
+            const moved = mainCamera.position.distanceToSquared(lastReflPos) > 0.0225 || tmpFwd.dot(lastReflFwd) < 0.999985;
+            if (!moved && ((frameIndex - lastReflFrame) & 1023) < 2) return;
+            lastReflPos.copy(mainCamera.position);
+            lastReflFwd.copy(tmpFwd);
+            lastReflFrame = frameIndex;
+
             updateObliqueReflCamera(mainCamera);
 
-            // Hide tiny clutter (2,600 ground leaves, grass tufts) during reflection pass
+            // Refresh skipReflection cache once every 60 reflection frames (zero per-frame scene.traverse)
+            if (reflScanCountdown <= 0) {
+                cachedSkipRefl.length = 0;
+                scene.traverse((o) => {
+                    if (o.userData?.skipReflection) cachedSkipRefl.push(o);
+                });
+                reflScanCountdown = 60;
+            } else {
+                reflScanCountdown--;
+            }
             skippedMeshes.length = 0;
-            scene.traverse((o) => {
-                if (o.visible && o.userData?.skipReflection) {
+            for (let i = 0; i < cachedSkipRefl.length; i++) {
+                const o = cachedSkipRefl[i];
+                if (o.visible) {
                     o.visible = false;
                     skippedMeshes.push(o);
                 }
-            });
+            }
 
             // Center sky dome on reflected camera & sync uCamPos so clouds reflect at true altitude
             if (domeMesh) {
                 savedCamPos.copy(domeMesh.position);
                 domeMesh.position.copy(reflCam.position);
             }
-            const prevCamU = cloudUniforms.uCamPos.value.clone();
+            savedCamU.copy(cloudUniforms.uCamPos.value);
             cloudUniforms.uCamPos.value.copy(reflCam.position);
 
             const prevRT = renderer.getRenderTarget();
@@ -572,7 +608,7 @@ export function createOpticalBeasRiver({
             renderer.toneMapping = prevTM;
             renderer.autoClear = prevAutoClear;
 
-            cloudUniforms.uCamPos.value.copy(prevCamU);
+            cloudUniforms.uCamPos.value.copy(savedCamU);
             if (domeMesh) domeMesh.position.copy(savedCamPos);
             for (let i = 0; i < skippedMeshes.length; i++) skippedMeshes[i].visible = true;
         },

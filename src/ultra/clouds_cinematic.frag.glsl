@@ -42,6 +42,8 @@ uniform vec3 uGroundBounce;
 uniform float uSunsetFactor;
 uniform float uNightFactor;
 uniform vec3 uMoonDir;
+uniform vec3 uSunLin;
+uniform vec3 uCloudPunchLin;
 
 const mat2 ROT37     = mat2(0.7986355, -0.6018150, 0.6018150, 0.7986355);
 const float PLANET_R = 450000.0;
@@ -162,7 +164,7 @@ float marchConeLight3D(
   if (h0 > 0.0 && h0 < maxH) {
     float bc0 = textureLod(uCloudBase3D, basePos3D + lStepBase * D0, distLod * 0.6).r;
     float c0  = clamp(1.0 - (1.0 - bc0) * invCov, 0.0, 1.0) * heightGradFast(h0, maxH, invHb, invTopSpan);
-    if (highQual && c0 > 0.01) {
+    if (highQual && distLod < 0.75 && c0 > 0.02) {
       float df0 = textureLod(uCloudDetail3D, detPos3D + lStepDet * D0, distLod * 0.7).r;
       float e0  = (1.0 - df0) * detErodeBase * mix(0.32, 1.0, smoothstep(0.04, 0.34, h0 / maxH)) * (1.0 - c0 * 0.50);
       c0 = clamp((c0 - e0) / max(1.0 - e0, 0.12), 0.0, 1.0);
@@ -275,8 +277,7 @@ void main() {
   float discHalo = smoothstep(0.99920, 0.99972, sunDot) * discVis;
 
   vec3 skyLin = srgbToLin(skySrgb) * mix(1.42, 1.18, uSunsetFactor);
-  vec3 sunLin = srgbToLin(uSunColor);
-  skyLin += sunLin * (mieGlow * 1.95 + discHalo * 3.2 + discCore * 14.0) * (1.0 - uNightFactor * 0.94);
+  skyLin += uSunLin * (mieGlow * 1.95 + discHalo * 3.2 + discCore * 14.0) * (1.0 - uNightFactor * 0.94);
 
   // Analytic Milky Way + magnitude/color-temp stars + moon with subtle earthshine
   float moonVis = smoothstep(0.28, 0.72, max(uNightFactor, uSunsetFactor * 0.65)) * smoothstep(0.02, 0.14, moon.y);
@@ -309,7 +310,9 @@ void main() {
     }
     if (moonVis > 0.01) {
       float mDot = dot(rd, moon);
-      skyLin += vec3(0.75, 0.82, 0.96) * pow(max(mDot, 0.0), 180.0) * 0.32 * moonVis;
+      if (mDot > 0.90) {
+        skyLin += vec3(0.75, 0.82, 0.96) * pow(mDot, 180.0) * 0.32 * moonVis;
+      }
       if (mDot > 0.99965) {
         vec3 mRight = normalize(cross(vec3(0.0, 1.0, 0.0), moon));
         vec3 mUp = cross(moon, mRight);
@@ -468,6 +471,8 @@ void main() {
       vec3 nightLitCol = vec3(0.24, 0.32, 0.50);
       vec3 nightRimCol = vec3(0.48, 0.60, 0.86);
       vec3 cityGlow    = mix(uGroundBounce * 0.09, vec3(0.024, 0.019, 0.018), moonWeight);
+      vec3 activeRimCol = mix(cloudRimCol, nightRimCol, moonWeight);
+      float rimScale = mix((0.28 + 0.96 * uSunsetFactor) * sunCloudVis, 0.46 * moonVis, moonWeight);
 
       // Spatiotemporal blue-noise jitter + footprint-aware empty-space stride (never skips clouds vertically)
       float jitter = temporalIGN(gl_FragCoord.xy, uFrameIndex);
@@ -582,6 +587,8 @@ void main() {
             float directScat = 0.0;
             float primaryLit = 0.0;
             float tau = 1.5;
+            float z2 = 0.72;
+            float z3 = 0.68;
 
             if (lightOn) {
               // TAA-alternated alternate-step light reuse (~48% fewer 6-tap cone marches; zero flicker under TAA)
@@ -598,8 +605,8 @@ void main() {
               tau = cachedTau;
               denseHitIdx++;
               float z = exp(-tau * extEighth);
-              float z2 = z * z;
-              float z3 = z2 * z;
+              z2 = z * z;
+              z3 = z2 * z;
               float z4 = z2 * z2;
               float oct0 = z4 * z4;
               float multiScat = clamp(oct0 * 0.72 + 0.38 * z3 + 0.14 * z, 0.0, 1.12);
@@ -611,7 +618,7 @@ void main() {
 
             float hRel = clamp(h / maxH, 0.0, 1.0);
             float overheadMass = clamp((maxH - h) * (0.35 + 0.65 * cov) * 1.25, 0.0, 1.0);
-            float depthShade = mix(0.52, 1.0, exp(-tau * 0.26));
+            float depthShade = mix(0.52, 1.0, z3);
             float rawBaseAO = mix(1.0, mix(0.46, 0.90, smoothstep(0.0, 0.68, hRel)), overheadMass) * depthShade;
             float baseAO = mix(rawBaseAO, max(rawBaseAO, 0.68), uSunsetFactor * 0.70 * (1.0 - moonWeight));
 
@@ -624,12 +631,10 @@ void main() {
             float underAfterglow = (1.0 - hRel) * sunAlignW * uSunsetFactor * sunCloudVis * (1.0 - moonWeight);
             float litW = clamp(directScat * 0.90 * (0.14 + 0.86 * lightVis)
                              + hRel * 0.12 * lightVis
-                             + underAfterglow * 0.34 * exp(-tau * 0.22), 0.0, 1.0);
+                             + underAfterglow * 0.34 * z2, 0.0, 1.0);
             vec3 stepCol = mix(shadowCol, litTint, litW);
 
-            vec3 activeRimCol = mix(cloudRimCol, nightRimCol, moonWeight);
             float thinEdge = 1.0 - smoothstep(0.18, 0.80, d);
-            float rimScale = mix((0.28 + 0.96 * uSunsetFactor) * sunCloudVis, 0.46 * moonVis, moonWeight);
             float rimGlow = thinEdge * (0.30 + 0.70 * primaryLit) * rimScale;
             stepCol += activeRimCol * (phase * primaryLit * (0.36 + 0.64 * thinEdge) + rimGlow * 0.38);
 
@@ -658,8 +663,7 @@ void main() {
         float sunPunch = sd20 * thinEdgeTrans * sunAbove * (1.0 - uNightFactor * 0.90);
 
         vec3 cloudLin = srgbToLin(cloudRgb) * mix(1.75, 1.52, uSunsetFactor);
-        vec3 punchLin = srgbToLin(mix(vec3(1.0, 0.98, 0.94), cloudRimCol, uSunsetFactor));
-        cloudLin += punchLin * sunPunch * 3.0;
+        cloudLin += uCloudPunchLin * sunPunch * 3.0;
 
         float avgDist = weightedDist / max(weightSum, 1e-4);
         float distFade = 1.0 - smoothstep(42000.0, maxReach, avgDist);

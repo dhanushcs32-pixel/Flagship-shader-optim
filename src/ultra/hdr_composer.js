@@ -41,9 +41,19 @@ uniform sampler2D uGiTex;
 uniform vec2 uInvHalfRes;
 uniform vec2 uCamNearFar;
 uniform vec2 uFroxelNearFar;
+uniform vec2 uFroxelLogParams; // (log2(zNear), 31.0 / log2(zFar / zNear))
+uniform vec4 uUnproj;          // (aspect * tanHalfFov, tanHalfFov, near * far, far - near)
+uniform vec3 uSunDirView;
+uniform float uSscsStrength;
+uniform float uFrameIndex;
 uniform float uFroxelEnabled;
 uniform float uGiEnabled;
 varying vec2 vUv;
+
+float temporalIGN(vec2 p, float frameIdx) {
+  float ign = fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+  return fract(ign + 0.61803398875 * mod(frameIdx, 64.0));
+}
 
 float linearizeDepth(float d) {
   float n = uCamNearFar.x;
@@ -71,19 +81,19 @@ void main() {
 
   // 1. Depth-Aware 5-Tap Bilateral Upsample of 0.5x GTAO + 1-Bounce Colored SSGI
   if (uGiEnabled > 0.5) {
-    vec4 giSum = vec4(0.0);
-    float wSum = 0.0;
-    vec2 offs[5];
-    offs[0] = vec2(0.0, 0.0);
-    offs[1] = vec2(-uInvHalfRes.x, 0.0);
-    offs[2] = vec2( uInvHalfRes.x, 0.0);
-    offs[3] = vec2(0.0, -uInvHalfRes.y);
-    offs[4] = vec2(0.0,  uInvHalfRes.y);
-    for (int i = 0; i < 5; i++) {
+    vec4 giSum = texture2D(uGiTex, vUv) * 1.8;
+    float wSum = 1.8;
+    vec2 offs[4];
+    offs[0] = vec2(-uInvHalfRes.x, 0.0);
+    offs[1] = vec2( uInvHalfRes.x, 0.0);
+    offs[2] = vec2(0.0, -uInvHalfRes.y);
+    offs[3] = vec2(0.0,  uInvHalfRes.y);
+    float invScale = 1.0 / (0.045 * zLin + 0.06);
+    for (int i = 0; i < 4; i++) {
       vec2 sUv = clamp(vUv + offs[i], vec2(0.002), vec2(0.998));
       float sZ = linearizeDepth(texture2D(uSceneDepthTex, sUv).r);
-      float dz = abs(sZ - zLin) / (0.045 * zLin + 0.06);
-      float w = exp(-dz * dz) * (i == 0 ? 1.8 : 1.0);
+      float dz = (sZ - zLin) * invScale;
+      float w = exp(-dz * dz);
       giSum += texture2D(uGiTex, sUv) * w;
       wSum += w;
     }
@@ -95,11 +105,45 @@ void main() {
     litRgb = litRgb * aoFactor + gi.rgb * mix(0.24, 0.46, 1.0 - ao);
   }
 
+  // 1B. Full-Res 8-Step Screen-Space Contact Shadows (micro-shadows on planks, cobbles, bark & mortar)
+  if (uSscsStrength > 0.01 && zLin < 52.0) {
+    float lumNow = dot(litRgb, vec3(0.2126, 0.7152, 0.0722));
+    if (lumNow > 0.025) {
+      vec3 pC = vec3((vUv * 2.0 - 1.0) * uUnproj.xy * zLin, -zLin);
+      float rayMax = clamp(zLin * 0.055, 0.14, 1.25);
+      float jit = temporalIGN(gl_FragCoord.xy, uFrameIndex);
+      float bias = 0.009 + zLin * 0.0022;
+      float maxThick = 0.14 + zLin * 0.030;
+      float occ = 0.0;
+      for (int s = 0; s < 8; s++) {
+        float u = (float(s) + jit) * 0.125;
+        float distStep = 0.014 + (u * u) * rayMax;
+        vec3 rayP = pC + uSunDirView * distStep;
+        if (rayP.z >= -uCamNearFar.x) break;
+        float rayZ = -rayP.z;
+        vec2 sUv = (rayP.xy / (uUnproj.xy * rayZ)) * 0.5 + 0.5;
+        if (sUv.x <= 0.002 || sUv.x >= 0.998 || sUv.y <= 0.002 || sUv.y >= 0.998) break;
+        float sRawD = texture2D(uSceneDepthTex, sUv).r;
+        if (sRawD >= 0.99985) continue;
+        float sZ = linearizeDepth(sRawD);
+        float diff = rayZ - sZ;
+        if (diff > bias && diff < maxThick) {
+          float hit = smoothstep(bias, bias * 2.3, diff) * (1.0 - smoothstep(maxThick * 0.52, maxThick, diff));
+          occ = max(occ, hit * (1.0 - u * 0.40));
+          if (occ > 0.92) break;
+        }
+      }
+      float distFade = 1.0 - smoothstep(26.0, 52.0, zLin);
+      float shadowW = occ * distFade * uSscsStrength * smoothstep(0.025, 0.30, lumNow);
+      // Cool alpine shadow tint (blocking direct warm sun leaves cool sky-lit crevice)
+      litRgb *= mix(vec3(1.0), vec3(0.42, 0.49, 0.62), shadowW);
+    }
+  }
+
   // 2. Coupled Froxel Valley Mist & V-Notch God Rays (applied cleanly IN FRONT of lit surfaces)
   if (uFroxelEnabled > 0.5) {
     float zNear = uFroxelNearFar.x;
-    float zFar  = uFroxelNearFar.y;
-    float sliceF = clamp(log(max(zLin, zNear) / zNear) / log(zFar / zNear), 0.0, 1.0) * 31.0;
+    float sliceF = clamp((log2(max(zLin, zNear)) - uFroxelLogParams.x) * uFroxelLogParams.y, 0.0, 31.0);
     float s0 = floor(sliceF);
     float s1 = min(31.0, s0 + 1.0);
     float frac = sliceF - s0;
@@ -121,8 +165,7 @@ precision highp float;
 uniform sampler2D uCurrentTex;
 uniform sampler2D uHistoryTex;
 uniform sampler2D uDepthTex;
-uniform mat4 uCurrInvVP;
-uniform mat4 uPrevVP;
+uniform mat4 uReprojMat; // CPU premultiplied prevVP * currInvVP
 uniform vec2 uInvRes;
 uniform float uFirstFrame;
 varying vec2 vUv;
@@ -196,13 +239,13 @@ vec3 clipAABB(vec3 aabbMin, vec3 aabbMax, vec3 center, vec3 hist) {
 }
 
 void main() {
-  vec3 currRaw = texture2D(uCurrentTex, vUv).rgb;
   if (uFirstFrame > 0.5) {
-    gl_FragColor = vec4(currRaw, 1.0);
+    gl_FragColor = vec4(texture2D(uCurrentTex, vUv).rgb, 1.0);
     return;
   }
 
   // 1. 3x3 Closest-Depth Velocity Dilation (keeps thin poplar twigs & railings razor sharp over bright clouds)
+  vec3 currRaw = vec3(0.0);
   float bestD = 1.0;
   vec2 bestUv = vUv;
   vec3 m1 = vec3(0.0);
@@ -217,8 +260,12 @@ void main() {
         bestD = d;
         bestUv = sUv;
       }
-      vec3 sY = rgbToYCoCg(compressHDR(texture2D(uCurrentTex, sUv).rgb));
-      if (dx == 0 && dy == 0) currY = sY;
+      vec3 sRgb = texture2D(uCurrentTex, sUv).rgb;
+      vec3 sY = rgbToYCoCg(compressHDR(sRgb));
+      if (dx == 0 && dy == 0) {
+        currRaw = sRgb;
+        currY = sY;
+      }
       m1 += sY;
       m2 += sY * sY;
     }
@@ -227,12 +274,11 @@ void main() {
   m2 /= 9.0;
   vec3 sigma = sqrt(max(m2 - m1 * m1, vec3(0.0)));
 
-  // 2. Analytic Unjittered Camera Reprojection
+  // 2. Analytic Unjittered Camera Reprojection (single mat4 * vec4)
   bool isSky = (bestD >= 0.99985);
   float repD = isSky ? 0.99985 : bestD;
   vec4 clipNow = vec4(bestUv * 2.0 - 1.0, repD * 2.0 - 1.0, 1.0);
-  vec4 worldH = uCurrInvVP * clipNow;
-  vec4 clipPrev = uPrevVP * worldH;
+  vec4 clipPrev = uReprojMat * clipNow;
   vec2 prevUv = (clipPrev.xy / max(clipPrev.w, 1e-5)) * 0.5 + 0.5;
 
   if (prevUv.x <= 0.001 || prevUv.x >= 0.999 || prevUv.y <= 0.001 || prevUv.y >= 0.999 || clipPrev.w <= 0.0) {
@@ -240,8 +286,9 @@ void main() {
     return;
   }
 
-  // 3. YCoCg Variance Clipping + Motion-Responsive Blend (wider box on sky resolves 16-frame blue-noise clouds!)
-  vec3 histY = rgbToYCoCg(compressHDR(sampleHistoryCatmullRom(prevUv)));
+  // 3. YCoCg Variance Clipping (fast 1-tap bilinear on sky clouds, sharp 5-tap Catmull-Rom on scene geometry)
+  vec3 histRgb = isSky ? texture2D(uHistoryTex, prevUv).rgb : sampleHistoryCatmullRom(prevUv);
+  vec3 histY = rgbToYCoCg(compressHDR(histRgb));
   float gamma = isSky ? 1.65 : 1.12;
   vec3 clippedHistY = clipAABB(m1 - sigma * gamma, m1 + sigma * gamma, m1, histY);
 
@@ -402,6 +449,8 @@ precision highp float;
 uniform sampler2D uSceneTex;
 uniform sampler2D uDepthTex;
 uniform sampler2D uBloomTex;
+uniform sampler2D uHalationTex;
+uniform sampler2D uGiTex;
 uniform sampler2D uExposureTex;
 uniform vec2 uInvRes;
 uniform vec2 uCamNearFar;
@@ -410,6 +459,7 @@ uniform float uExposureBias;
 uniform float uVignette;
 uniform float uDofEnabled;
 uniform float uFrameIndex;
+uniform float uDebugMode; // 0=Final, 1=Split GI|Final, 2=Radiance Cascades GI, 3=Depth+AO, 4=Octa X-Ray
 varying vec2 vUv;
 
 const mat3 AGX_INSET = mat3(
@@ -447,12 +497,6 @@ vec3 agxToneMap(vec3 lin) {
   return clamp(val, 0.0, 1.0);
 }
 
-vec3 linearToSRGB(vec3 c) {
-  vec3 lo = c * 12.92;
-  vec3 hi = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
-  return mix(lo, hi, step(vec3(0.0031308), c));
-}
-
 float ign(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
@@ -473,24 +517,32 @@ void main() {
   float autoExp = expData.g;
   float focusDist = expData.b;
 
+  // Physical 28mm Brown-Conrady barrel curvature (0.950*(1+0.026*2)=0.9994 -> zero corner clamp!)
+  vec2 rawC = vUv * 2.0 - 1.0;
+  float rawR2 = dot(rawC, rawC);
+  bool applyLens = (uDebugMode < 0.5 || uDebugMode > 3.5);
+  vec2 lensUv = applyLens
+    ? clamp((rawC * (0.950 * (1.0 + 0.026 * rawR2))) * 0.5 + 0.5, vec2(0.001), vec2(0.999))
+    : vUv;
+
   // Subtle radial optical lens dispersion strictly near frame corners (zero blur at center)
-  vec2 centered = vUv * 2.0 - 1.0;
+  vec2 centered = lensUv * 2.0 - 1.0;
   float r2 = dot(centered, centered);
-  vec2 caOff = centered * (r2 * 0.00105);
+  vec2 caOff = centered * (r2 * 0.00115);
 
   vec3 hdr;
   if (uDofEnabled > 0.5) {
-    float zC = linearizeDepth(texture2D(uDepthTex, vUv).r);
+    float zC = linearizeDepth(texture2D(uDepthTex, lensUv).r);
     float cocC = computeCoC(zC, focusDist);
     float blurPx = cocC * 6.5;
     if (blurPx > 0.45) {
       float ang0 = fract(ign(gl_FragCoord.xy) + 0.61803398875 * mod(uFrameIndex, 32.0)) * 6.2831853;
-      vec3 acc = texture2D(uSceneTex, vUv).rgb * 0.6;
+      vec3 acc = texture2D(uSceneTex, lensUv).rgb * 0.6;
       float wSum = 0.6;
       for (int i = 0; i < 12; i++) {
         float rad = sqrt((float(i) + 0.5) / 12.0) * blurPx;
         float ang = ang0 + float(i) * 2.39996323;
-        vec2 sUv = clamp(vUv + vec2(cos(ang), sin(ang)) * rad * uInvRes, vec2(0.002), vec2(0.998));
+        vec2 sUv = clamp(lensUv + vec2(cos(ang), sin(ang)) * rad * uInvRes, vec2(0.002), vec2(0.998));
         float zS = linearizeDepth(texture2D(uDepthTex, sUv).r);
         float cocS = computeCoC(zS, focusDist);
         // Prevent in-focus midground objects from bleeding into blurred foreground/background
@@ -500,30 +552,47 @@ void main() {
       }
       hdr = acc / max(wSum, 1e-4);
     } else {
-      hdr = vec3(
-        texture2D(uSceneTex, clamp(vUv + caOff, 0.001, 0.999)).r,
-        texture2D(uSceneTex, vUv).g,
-        texture2D(uSceneTex, clamp(vUv - caOff, 0.001, 0.999)).b
-      );
+      hdr = (r2 > 0.14)
+        ? vec3(
+            texture2D(uSceneTex, clamp(lensUv + caOff, 0.001, 0.999)).r,
+            texture2D(uSceneTex, lensUv).g,
+            texture2D(uSceneTex, clamp(lensUv - caOff, 0.001, 0.999)).b
+          )
+        : texture2D(uSceneTex, lensUv).rgb;
     }
   } else {
-    vec3 c  = vec3(
-      texture2D(uSceneTex, clamp(vUv + caOff, 0.001, 0.999)).r,
-      texture2D(uSceneTex, vUv).g,
-      texture2D(uSceneTex, clamp(vUv - caOff, 0.001, 0.999)).b
-    );
-    vec3 cN = texture2D(uSceneTex, vUv + vec2(0.0, -uInvRes.y)).rgb;
-    vec3 cS = texture2D(uSceneTex, vUv + vec2(0.0,  uInvRes.y)).rgb;
-    vec3 cW = texture2D(uSceneTex, vUv + vec2(-uInvRes.x, 0.0)).rgb;
-    vec3 cE = texture2D(uSceneTex, vUv + vec2( uInvRes.x, 0.0)).rgb;
+    vec3 c = (r2 > 0.14)
+      ? vec3(
+          texture2D(uSceneTex, clamp(lensUv + caOff, 0.001, 0.999)).r,
+          texture2D(uSceneTex, lensUv).g,
+          texture2D(uSceneTex, clamp(lensUv - caOff, 0.001, 0.999)).b
+        )
+      : texture2D(uSceneTex, lensUv).rgb;
+    vec3 cN = texture2D(uSceneTex, lensUv + vec2(0.0, -uInvRes.y)).rgb;
+    vec3 cS = texture2D(uSceneTex, lensUv + vec2(0.0,  uInvRes.y)).rgb;
+    vec3 cW = texture2D(uSceneTex, lensUv + vec2(-uInvRes.x, 0.0)).rgb;
+    vec3 cE = texture2D(uSceneTex, lensUv + vec2( uInvRes.x, 0.0)).rgb;
     vec3 nbrMin = min(c, min(min(cN, cS), min(cW, cE)));
     vec3 nbrMax = max(c, max(max(cN, cS), max(cW, cE)));
     vec3 avg4 = 0.25 * (cN + cS + cW + cE);
     hdr = clamp(c + (c - avg4) * 0.16, nbrMin, nbrMax);
   }
 
-  vec3 bloom = texture2D(uBloomTex, vUv).rgb;
-  vec3 col = (hdr + bloom * uBloomStrength) * (autoExp * uExposureBias);
+  vec3 bloom = texture2D(uBloomTex, lensUv).rgb;
+  // Highlight-driven Longitudinal Chromatic Aberration (LoCA) + optical veiling glare on backlit silhouettes
+  vec3 halation = texture2D(uHalationTex, lensUv).rgb;
+  float hdrLum = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
+  float haloLum = dot(halation, vec3(0.2126, 0.7152, 0.0722));
+  float backlitEdge = smoothstep(0.18, 0.95, haloLum - hdrLum) * (1.0 - smoothstep(0.12, 0.75, hdrLum));
+  vec2 locaShift = uInvRes * 1.45;
+  vec3 locaBleed = vec3(
+    texture2D(uHalationTex, clamp(lensUv + locaShift, 0.001, 0.999)).r * 1.06,
+    halation.g * 0.95,
+    texture2D(uHalationTex, clamp(lensUv - locaShift, 0.001, 0.999)).b * 1.14
+  );
+  vec3 opticalHalo = mix(halation, locaBleed, backlitEdge * 0.65);
+  float edgeWrap = 0.042 + 0.062 * (1.0 - smoothstep(0.06, 0.65, hdrLum));
+  vec3 col = (hdr + bloom * uBloomStrength + opticalHalo * edgeWrap) * (autoExp * uExposureBias);
 
   float vig = 1.0 - r2 * uVignette;
   col *= clamp(vig, 0.72, 1.0);
@@ -532,11 +601,46 @@ void main() {
   // Subtle photographic alpine film split-balance (crisp cool shadows, warm sunlit highlights)
   float dispLuma = dot(agxDisp, vec3(0.2126, 0.7152, 0.0722));
   agxDisp *= mix(vec3(0.975, 0.995, 1.03), vec3(1.02, 1.005, 0.98), smoothstep(0.18, 0.78, dispLuma));
-  vec3 srgb = linearToSRGB(pow(clamp(agxDisp, 0.0, 1.0), vec3(2.2)));
-  // Organic luminance-weighted 35mm photographic micro-grain + anti-banding dither
-  float grain = (ign(gl_FragCoord.xy + mod(uFrameIndex * 13.7, 97.0)) - 0.5) * (0.011 * (1.0 - dispLuma * 0.65));
+  // Single-pow equivalent of linearToSRGB(pow(agxDisp, 2.2)) (saves 3 pow SFUs per pixel)
+  vec3 dispC = clamp(agxDisp, 0.0, 1.0);
+  vec3 srgb = mix(dispC * dispC * 4.4, 1.055 * pow(max(dispC, vec3(1e-5)), vec3(0.9166667)) - 0.055, step(vec3(0.0725), dispC));
+  // Shadow-weighted CMOS sensor read noise + anti-banding dither (clean highlights, organic darks)
+  float shadowNoiseW = mix(0.016, 0.0035, smoothstep(0.04, 0.55, dispLuma));
+  vec3 sensorNoise = vec3(
+    ign(gl_FragCoord.xy + mod(uFrameIndex * 13.7, 97.0)) - 0.5,
+    ign(gl_FragCoord.xy + vec2(19.3, 7.1) + mod(uFrameIndex * 17.3, 89.0)) - 0.5,
+    ign(gl_FragCoord.xy + vec2(5.7, 31.9) + mod(uFrameIndex * 23.1, 83.0)) - 0.5
+  );
+  float lumaGrain = (sensorNoise.x * 0.75 + sensorNoise.y * 0.25) * shadowNoiseW;
+  vec3 chromaRead = (sensorNoise - vec3(sensorNoise.y)) * (shadowNoiseW * 0.28 * (1.0 - smoothstep(0.02, 0.25, dispLuma)));
   float dither = (ign(gl_FragCoord.xy) + ign(gl_FragCoord.xy + 17.0) - 1.0) * (1.0 / 255.0);
-  gl_FragColor = vec4(clamp(srgb + grain + dither, 0.0, 1.0), 1.0);
+  vec3 outRgb = clamp(srgb + vec3(lumaGrain) + chromaRead + dither, 0.0, 1.0);
+
+  // Flagship Live Pipeline Inspector Modes (Key: V)
+  if (uDebugMode > 0.5 && uDebugMode < 3.5) {
+    vec4 giSample = texture2D(uGiTex, vUv);
+    float rawD = texture2D(uDepthTex, vUv).r;
+    bool isSky = (rawD >= 0.99985);
+    vec3 giVis = isSky
+      ? vec3(0.04, 0.06, 0.10)
+      : clamp(pow(max(giSample.rgb * 1.95 + vec3(giSample.a * 0.24), vec3(0.0)), vec3(0.62)), 0.0, 1.0);
+    if (uDebugMode < 1.5) {
+      // Mode 1: 50/50 Split-Screen (Left = 3-Cascade Radiance Cascades GI + AO | Right = Final HDR)
+      outRgb = (vUv.x < 0.5) ? giVis : outRgb;
+      float divLine = 1.0 - smoothstep(0.0, uInvRes.x * 1.8, abs(vUv.x - 0.5));
+      outRgb = mix(outRgb, vec3(0.35, 0.92, 1.0), divLine * 0.92);
+    } else if (uDebugMode < 2.5) {
+      // Mode 2: Full-Screen 3-Cascade Radiance Cascades GI + Contact AO
+      outRgb = giVis;
+    } else {
+      // Mode 3: 24-bit Logarithmic Hardware Depth + Contact Occlusion G-Buffer
+      float zLin = linearizeDepth(rawD);
+      float logD = clamp(1.0 - log2(max(zLin, 0.5)) / 10.5, 0.0, 1.0);
+      vec3 depthRamp = mix(vec3(0.05, 0.12, 0.24), vec3(0.95, 0.72, 0.42), logD * logD);
+      outRgb = isSky ? vec3(0.02, 0.04, 0.08) : (depthRamp * mix(0.22, 1.05, giSample.a));
+    }
+  }
+  gl_FragColor = vec4(outRgb, 1.0);
 }
 `;
 
@@ -625,6 +729,8 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
   const currVP = new THREE.Matrix4();
   const currInvVP = new THREE.Matrix4();
   const prevVP = new THREE.Matrix4();
+  const reprojMat = new THREE.Matrix4();
+  const sunDirView = new THREE.Vector3(0, 1, 0);
 
   const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const quadGeo = new THREE.PlaneGeometry(2, 2);
@@ -659,6 +765,11 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       uInvHalfRes: { value: new THREE.Vector2(2 / w, 2 / h) },
       uCamNearFar: { value: new THREE.Vector2(0.1, 3200.0) },
       uFroxelNearFar: { value: new THREE.Vector2(2.0, 1650.0) },
+      uFroxelLogParams: { value: new THREE.Vector2(Math.log2(2.0), 31.0 / Math.log2(1650.0 / 2.0)) },
+      uUnproj: { value: new THREE.Vector4(1.0, 0.6, 320.0, 3199.9) },
+      uSunDirView: { value: sunDirView },
+      uSscsStrength: { value: 0.0 },
+      uFrameIndex: { value: 0.0 },
       uFroxelEnabled: { value: 0.0 },
       uGiEnabled: { value: 0.0 },
     },
@@ -673,8 +784,7 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       uCurrentTex: { value: volRT.texture },
       uHistoryTex: { value: taaRTs[0].texture },
       uDepthTex: { value: sceneRT.depthTexture },
-      uCurrInvVP: { value: currInvVP },
-      uPrevVP: { value: prevVP },
+      uReprojMat: { value: reprojMat },
       uInvRes: { value: new THREE.Vector2(1 / w, 1 / h) },
       uFirstFrame: { value: 1.0 },
     },
@@ -688,8 +798,8 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
     uniforms: {
       uSrcTex: { value: taaRTs[1].texture },
       uInvRes: { value: new THREE.Vector2(1 / w, 1 / h) },
-      uThreshold: { value: 1.05 },
-      uKnee: { value: 0.55 },
+      uThreshold: { value: 0.86 },
+      uKnee: { value: 0.65 },
     },
   });
 
@@ -743,6 +853,8 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       uSceneTex: { value: taaRTs[1].texture },
       uDepthTex: { value: sceneRT.depthTexture },
       uBloomTex: { value: upRTs[3].texture },
+      uHalationTex: { value: downRTs[0].texture },
+      uGiTex: { value: downRTs[0].texture },
       uExposureTex: { value: expRTs[1].texture },
       uInvRes: { value: new THREE.Vector2(1 / w, 1 / h) },
       uCamNearFar: { value: new THREE.Vector2(0.1, 3200.0) },
@@ -751,6 +863,7 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       uVignette: { value: 0.11 },
       uDofEnabled: { value: 0.0 },
       uFrameIndex: { value: 0.0 },
+      uDebugMode: { value: 0.0 },
     },
   });
 
@@ -780,6 +893,12 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
     getDofEnabled() {
       return finalMat.uniforms.uDofEnabled.value > 0.5;
     },
+    setDebugMode(mode) {
+      finalMat.uniforms.uDebugMode.value = mode;
+    },
+    getDebugMode() {
+      return Math.round(finalMat.uniforms.uDebugMode.value);
+    },
     resize(newW, newH, newPR = 1) {
       w = Math.max(2, Math.round(newW * newPR));
       h = Math.max(2, Math.round(newH * newPR));
@@ -805,7 +924,7 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       }
     },
     render(scene, camera, dt = 0.016, sunsetFactor = 0.0, nightFactor = 0.0, hooks = {}) {
-      const { opticalRiver = null, froxels = null, gtaoSSGI = null, domeMesh = null, domeUniforms = null, refreshShadows = false } = hooks;
+      const { opticalRiver = null, froxels = null, gtaoSSGI = null, domeMesh = null, domeUniforms = null, sunDir = null, refreshShadows = false } = hooks;
       const prevTM = renderer.toneMapping;
       const prevAutoClear = renderer.autoClear;
       renderer.toneMapping = THREE.NoToneMapping;
@@ -816,13 +935,14 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       currVP.multiplyMatrices(savedProj, camera.matrixWorldInverse);
       currInvVP.copy(currVP).invert();
       if (taaResetNeeded) prevVP.copy(currVP);
+      reprojMat.multiplyMatrices(prevVP, currInvVP);
 
       if (domeUniforms?.uFrameIndex) domeUniforms.uFrameIndex.value = frameIndex;
 
-      // 1. Planar River Reflection Pass (0.5x HDR, unjittered camera, fast cloud quality)
+      // 1. Planar River Reflection Pass (0.35x HDR, frustum-culled + throttled, fast cloud quality)
       if (opticalRiver) {
         if (domeUniforms?.uCloudQuality) domeUniforms.uCloudQuality.value = 0.5;
-        opticalRiver.renderReflection(camera, domeMesh);
+        opticalRiver.renderReflection(camera, domeMesh, frameIndex);
         if (domeUniforms?.uCloudQuality) domeUniforms.uCloudQuality.value = 1.0;
       }
 
@@ -845,10 +965,21 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       const calls0 = renderer.info.render.calls;
       const tris0 = renderer.info.render.triangles;
 
-      // 3. Exact Color + 24-bit Depth Copy (opaqueRT -> sceneRT, depthTest=true + AlwaysDepth writes depth!)
-      copyDepthMat.uniforms.uColorTex.value = opaqueRT.texture;
-      copyDepthMat.uniforms.uDepthTex.value = opaqueRT.depthTexture;
-      blit(copyDepthMat, sceneRT);
+      // 3. Hardware WebGL2 Color + 24-bit Depth Blit (preserves Hi-Z for Layer-1 water; falls back cleanly to shader copy)
+      renderer.setRenderTarget(sceneRT);
+      const srcProps = renderer.properties.get(opaqueRT);
+      const dstProps = renderer.properties.get(sceneRT);
+      if (renderer.capabilities.isWebGL2 && srcProps?.__webglFramebuffer && dstProps?.__webglFramebuffer) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcProps.__webglFramebuffer);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dstProps.__webglFramebuffer);
+        gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+        renderer.setRenderTarget(null);
+      } else {
+        copyDepthMat.uniforms.uColorTex.value = opaqueRT.texture;
+        copyDepthMat.uniforms.uDepthTex.value = opaqueRT.depthTexture;
+        blit(copyDepthMat, sceneRT);
+      }
 
       // 4. Optical Beas River + River Mist + Falling Leaves (Layer 1 -> sceneRT, depth-occluded by boardwalk/trunks!)
       if (opticalRiver) {
@@ -883,6 +1014,10 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
         froxels.update(camera);
         froxelCompMat.uniforms.uFroxelTex.value = froxels.texture;
         froxelCompMat.uniforms.uFroxelNearFar.value.copy(froxels.nearFar);
+        froxelCompMat.uniforms.uFroxelLogParams.value.set(
+          Math.log2(froxels.nearFar.x),
+          31.0 / Math.log2(froxels.nearFar.y / froxels.nearFar.x)
+        );
         froxelCompMat.uniforms.uFroxelEnabled.value = 1.0;
       } else {
         froxelCompMat.uniforms.uFroxelEnabled.value = 0.0;
@@ -890,6 +1025,21 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       froxelCompMat.uniforms.uSceneTex.value = sceneRT.texture;
       froxelCompMat.uniforms.uSceneDepthTex.value = sceneRT.depthTexture;
       froxelCompMat.uniforms.uCamNearFar.value.set(camera.near, camera.far);
+      const tanHalfFov = Math.tan((camera.fov * Math.PI) / 360);
+      froxelCompMat.uniforms.uUnproj.value.set(
+        tanHalfFov * camera.aspect,
+        tanHalfFov,
+        camera.near * camera.far,
+        camera.far - camera.near
+      );
+      froxelCompMat.uniforms.uFrameIndex.value = frameIndex;
+      if (sunDir && sunDir.y > 0.03) {
+        sunDirView.copy(sunDir).transformDirection(camera.matrixWorldInverse).normalize();
+        const elevW = Math.min(1.0, (sunDir.y - 0.03) / 0.14);
+        froxelCompMat.uniforms.uSscsStrength.value = elevW * (1.0 - nightFactor * 0.92);
+      } else {
+        froxelCompMat.uniforms.uSscsStrength.value = 0.0;
+      }
       blit(froxelCompMat, volRT);
 
       // 6. Depth-Reprojected YCoCg Variance-Clipped TAA (volRT + history -> taaWrite)
@@ -947,6 +1097,7 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       finalMat.uniforms.uSceneTex.value = taaWrite.texture;
       finalMat.uniforms.uDepthTex.value = sceneRT.depthTexture;
       finalMat.uniforms.uBloomTex.value = upRTs[3].texture;
+      finalMat.uniforms.uGiTex.value = gtaoSSGI ? gtaoSSGI.texture : downRTs[0].texture;
       finalMat.uniforms.uExposureTex.value = writeExp.texture;
       finalMat.uniforms.uCamNearFar.value.set(camera.near, camera.far);
       finalMat.uniforms.uBloomStrength.value = 0.14 + sunsetFactor * 0.08 + nightFactor * 0.06;

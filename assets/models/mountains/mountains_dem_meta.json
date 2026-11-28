@@ -4,18 +4,28 @@
   "dtype": "float32",
   "endianness": "little",
   "layout": "row_major_z_then_x",
+  "demSource": "Copernicus_GLO30_30m_N31_E077",
+  "originLatLon": [
+    31.825,
+    77.177
+  ],
+  "riverFloorASL": 1035.0,
   "bounds": {
-    "xMin": -1960.0,
-    "xMax": 920.0,
-    "zMin": -760.0,
-    "zMax": 720.0,
+    "xMin": -2200.0,
+    "xMax": 960.0,
+    "zMin": -900.0,
+    "zMax": 900.0,
     "yMin": 0.0,
-    "yMax": 736.669
+    "yMax": 752.218
   },
   "binaryFile": "mountains_dem_256.bin",
   "massifs": {
     "west": "west_kullu_massif.glb",
     "east": "east_kullu_massif.glb",
     "backdrop": "pir_panjal_backdrop.glb"
+  },
+  "canopyMaps": {
+    "west": "west_canopy_data.png",
+    "east": "east_canopy_data.png"
   }
 }

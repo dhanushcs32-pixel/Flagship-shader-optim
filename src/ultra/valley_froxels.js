@@ -21,6 +21,7 @@ uniform vec3  uCamUp;
 uniform float uAspect;
 uniform float uTanHalfFov;
 uniform vec2  uFroxelNearFar; // (2.0, 1650.0)
+uniform float uFroxelLog2Ratio;
 
 uniform float uTime;
 uniform vec3  uSunDir;
@@ -35,6 +36,8 @@ uniform vec3  uSkyHorizonWarm;
 uniform vec3  uSunColor;
 uniform float uSunsetFactor;
 uniform float uNightFactor;
+uniform vec3  uFroxelSunLin;
+uniform vec3  uFroxelSkyAmbLin;
 
 uniform sampler2D uValleyShadowTex;
 uniform vec4  uValleyShadowBounds;
@@ -44,10 +47,6 @@ in vec2 vUv;
 out vec4 fragColor;
 
 ${cloudShadowChunk}
-
-vec3 srgbToLin(vec3 c) {
-  return pow(max(c, vec3(0.0)), vec3(2.2));
-}
 
 float hgPhase(float cosTheta, float g) {
   float g2 = g * g;
@@ -71,9 +70,8 @@ void main() {
 
   // Exponential depth slicing: dense along 70m boardwalk corridor, wide across 1.65km Kullu ridges
   float zNear = uFroxelNearFar.x;
-  float zFar  = uFroxelNearFar.y;
   float tMid  = (slice + 0.5) / 32.0;
-  float zDist = zNear * pow(zFar / zNear, tMid);
+  float zDist = zNear * exp2(uFroxelLog2Ratio * tMid);
 
   vec3 rd = normalize(
     uCamFwd
@@ -108,7 +106,9 @@ void main() {
       canyonAO = vs.g;
     }
   }
-  float cShad = roamerCloudShadow(worldPos, sun, uCloudAltLow, uTime, uWindDir, uCloudScale, uCloudCover);
+  float cShad = (sunUp > 0.005 && mtnVis > 0.005)
+    ? roamerCloudShadow(worldPos, sun, uCloudAltLow, uTime, uWindDir, uCloudScale, uCloudCover)
+    : 0.0;
   float sunVis = mtnVis * (1.0 - cShad * 0.85);
 
   // 3. Physical Rayleigh + Mie Forward Scattering Radiance
@@ -116,12 +116,11 @@ void main() {
   float rayleighPhase = 0.0596831 * (1.0 + cosSun * cosSun);
   float miePhase = mix(hgPhase(cosSun, 0.58), hgPhase(cosSun, 0.76), uSunsetFactor);
 
-  vec3 sunLin = srgbToLin(mix(uSunColor, uSkyHorizonWarm, uSunsetFactor * 0.48)) * mix(1.65, 3.20, uSunsetFactor);
-  vec3 skyAmbLin = srgbToLin(mix(uSkyHorizon, uSkyMid, 0.42)) * mix(0.72, 0.68, uSunsetFactor) * mix(0.45, 1.0, canyonAO);
+  vec3 skyAmbLin = uFroxelSkyAmbLin * mix(0.45, 1.0, canyonAO);
   skyAmbLin = mix(skyAmbLin, vec3(0.012, 0.018, 0.036), uNightFactor * 0.90);
 
   vec3 rayleighTint = vec3(0.54, 0.76, 1.06);
-  vec3 directScat = sunLin * sunUp * sunVis * (
+  vec3 directScat = uFroxelSunLin * sunUp * sunVis * (
     sigmaRayleigh * rayleighTint * rayleighPhase * 2.8
     + sigmaValleyMist * mix(vec3(0.88, 0.94, 1.0), vec3(1.14, 0.76, 0.48), uSunsetFactor) * miePhase * 4.4
   );
@@ -137,6 +136,7 @@ const INTEGRATE_FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D uInjectTex;
 uniform vec2 uFroxelNearFar;
+uniform float uStepMul; // exact (zFar / zNear)^(1/32)
 in vec2 vUv;
 out vec4 fragColor;
 
@@ -146,18 +146,15 @@ void main() {
   int targetSlice = px / 32;
   int localX = px - targetSlice * 32;
 
-  float zNear = uFroxelNearFar.x;
-  float zFar  = uFroxelNearFar.y;
-  float ratio = zFar / zNear;
-
   vec3 accumLight = vec3(0.0);
   float T = 1.0;
+  float z0 = uFroxelNearFar.x;
 
   for (int s = 0; s < 32; s++) {
     if (s > targetSlice) break;
-    float z0 = zNear * pow(ratio, float(s) / 32.0);
-    float z1 = zNear * pow(ratio, float(s + 1) / 32.0);
+    float z1 = z0 * uStepMul;
     float ds = z1 - z0;
+    z0 = z1;
 
     vec4 cell = texelFetch(uInjectTex, ivec2(s * 32 + localX, py), 0);
     vec3 S = cell.rgb;
@@ -200,6 +197,7 @@ export function createValleyFroxelSystem(renderer, cloudUniforms, valleyShadowUn
         'uSkyZenith', 'uSkyMid', 'uSkyHorizon', 'uSkyHorizonWarm',
         'uSunColor', 'uSunsetFactor', 'uNightFactor',
         'uCloudPre0', 'uCloudPre1', 'uCloudPre2', 'uCloudPreM2',
+        'uFroxelSunLin', 'uFroxelSkyAmbLin',
     ];
 
     const injectUniforms = {
@@ -210,6 +208,7 @@ export function createValleyFroxelSystem(renderer, cloudUniforms, valleyShadowUn
         uAspect: { value: 1.77 },
         uTanHalfFov: { value: Math.tan((62 * Math.PI) / 360) },
         uFroxelNearFar: { value: froxelNearFar },
+        uFroxelLog2Ratio: { value: Math.log2(froxelNearFar.y / froxelNearFar.x) },
         uValleyShadowTex: valleyShadowUniforms.uValleyShadowTex,
         uValleyShadowBounds: valleyShadowUniforms.uValleyShadowBounds,
         uValleyShadowEnabled: valleyShadowUniforms.uValleyShadowEnabled,
@@ -236,6 +235,7 @@ export function createValleyFroxelSystem(renderer, cloudUniforms, valleyShadowUn
         uniforms: {
             uInjectTex: { value: injectRT.texture },
             uFroxelNearFar: { value: froxelNearFar },
+            uStepMul: { value: Math.pow(froxelNearFar.y / froxelNearFar.x, 1.0 / 32.0) },
         },
     });
 

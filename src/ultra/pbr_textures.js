@@ -151,6 +151,37 @@ export function applyHimalayanPBRPack(scene, pack) {
             if (isRoofDark) mat.color.setHex(0x4c4440);
             if (isRoofPink) mat.color.setHex(0xe59db2);
 
+            if (slot === 'leaf_cutout') {
+                // tier3_03a_autumn_leaf_cutout is a 4x4 sprite atlas of 16 leaves — crop to 1 single leaf!
+                const cropCell = (t) => {
+                    if (!t) return;
+                    t.wrapS = THREE.ClampToEdgeWrapping;
+                    t.wrapT = THREE.ClampToEdgeWrapping;
+                    t.repeat.set(0.214, 0.214);
+                    t.offset.set(0.268, 0.268);
+                    t.needsUpdate = true;
+                };
+                cropCell(mat.map);
+                cropCell(mat.alphaMap);
+                cropCell(mat.normalMap);
+                cropCell(mat.roughnessMap);
+                mat.transparent = false;
+                mat.alphaTest = 0.44;
+                mat.depthWrite = true;
+                mat.roughness = 0.78;
+            }
+
+            if (slot === 'autumn_ground') {
+                mat.normalScale.set(1.65, 1.65);
+                mat.roughness = 0.88;
+            } else if (slot === 'river_gravel') {
+                mat.normalScale.set(1.55, 1.55);
+                mat.roughness = 0.90;
+            } else if (slot === 'boulder') {
+                mat.normalScale.set(1.50, 1.50);
+                mat.roughness = 0.92;
+            }
+
             // Update Steep POM height map on foreground hero poplar bark
             if (slot === 'bark' && set.heightMap && mat.userData.roamerHeroBark) {
                 const hTex = cloneWithRepeat(set.heightMap, repX, repY, false);

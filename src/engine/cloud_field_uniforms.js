@@ -87,6 +87,11 @@ export function createCloudFieldUniforms() {
     uSkyMtnZenLin:    { value: new THREE.Vector3(0.2, 0.3, 0.6) },
     uSkyRiverAmbLin:  { value: new THREE.Vector3(0.4, 0.5, 0.7) },
     uSkyHorizWarmLin: { value: new THREE.Vector3(0.6, 0.7, 0.8) },
+    uRiverGlintLin:   { value: new THREE.Vector3(1, 1, 1) },
+    uRiverFoamLitLin: { value: new THREE.Vector3(0.9, 0.9, 0.9) },
+    uFroxelSunLin:    { value: new THREE.Vector3(1.6, 1.5, 1.3) },
+    uFroxelSkyAmbLin: { value: new THREE.Vector3(0.3, 0.4, 0.6) },
+    uCloudPunchLin:   { value: new THREE.Vector3(1, 0.95, 0.9) },
   };
   syncCloudPrecompute(u);
   return u;
@@ -142,6 +147,9 @@ export function syncCloudPrecompute(U) {
   const hor = U.uSkyHorizon.value;
   const hw  = U.uSkyHorizonWarm.value;
   const sf  = U.uSunsetFactor.value;
+  const cl  = U.uCloudLit.value;
+  const cu  = U.uCloudUnderlit.value;
+  const cr  = U.uCloudRimColor.value;
   const setLinMix = (out, a, b, f) => out.set(
     _pow22(a.x + (b.x - a.x) * f),
     _pow22(a.y + (b.y - a.y) * f),
@@ -153,6 +161,30 @@ export function syncCloudPrecompute(U) {
   setLinMix(U.uSkyMtnZenLin.value, mid, zen, 0.55);
   setLinMix(U.uSkyRiverAmbLin.value, hor, mid, 0.45);
   U.uSkyHorizWarmLin.value.set(_pow22(hw.x), _pow22(hw.y), _pow22(hw.z));
+
+  // Precompute river glint/foam, froxel scattering & cloud sun-punch in linear HDR
+  setLinMix(U.uRiverGlintLin.value, sun, cr, sf * 0.55);
+  const fDayX = 0.88 + (cl.x - 0.88) * 0.52, fDayY = 0.91 + (cl.y - 0.91) * 0.52, fDayZ = 0.94 + (cl.z - 0.94) * 0.52;
+  const fSunX = cu.x + (cr.x - cu.x) * 0.45, fSunY = cu.y + (cr.y - cu.y) * 0.45, fSunZ = cu.z + (cr.z - cu.z) * 0.45;
+  const fMix = sf * 0.72;
+  U.uRiverFoamLitLin.value.set(
+    _pow22(fDayX + (fSunX - fDayX) * fMix),
+    _pow22(fDayY + (fSunY - fDayY) * fMix),
+    _pow22(fDayZ + (fSunZ - fDayZ) * fMix)
+  );
+  const froxSunGain = 1.65 + (3.20 - 1.65) * sf;
+  setLinMix(U.uFroxelSunLin.value, sun, hw, sf * 0.48);
+  U.uFroxelSunLin.value.multiplyScalar(froxSunGain);
+  const froxAmbGain = 0.72 + (0.68 - 0.72) * sf;
+  setLinMix(U.uFroxelSkyAmbLin.value, hor, mid, 0.42);
+  U.uFroxelSkyAmbLin.value.multiplyScalar(froxAmbGain);
+  const hasRim = (cr.x * cr.x + cr.y * cr.y + cr.z * cr.z) > 1e-6;
+  const rimX = hasRim ? cr.x : sun.x, rimY = hasRim ? cr.y : sun.y, rimZ = hasRim ? cr.z : sun.z;
+  U.uCloudPunchLin.value.set(
+    _pow22(1.00 + (rimX - 1.00) * sf),
+    _pow22(0.98 + (rimY - 0.98) * sf),
+    _pow22(0.94 + (rimZ - 0.94) * sf)
+  );
 }
 
 export function updateCloudFieldUniforms(uniforms, elapsedSec, camera, sunDir = null) {
