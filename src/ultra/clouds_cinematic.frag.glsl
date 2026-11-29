@@ -7,6 +7,9 @@ out vec4 fragColor;
 uniform float uTime;
 uniform float uFrameIndex;
 uniform float uCloudQuality; // 1.0 main pass, 0.5 planar reflection pass
+uniform float uSkyDepthCull; // 1.0 in half-res main sky pass -> discards occluded terrain/tree pixels!
+uniform sampler2D uSkySceneDepth;
+uniform vec2  uSkyFullRes;
 uniform vec3  uCamPos;
 uniform vec3  uSunDir;
 uniform vec2  uWindDir;
@@ -219,6 +222,17 @@ float marchConeLight3D(
 }
 
 void main() {
+  if (uSkyDepthCull > 0.5) {
+    ivec2 maxPx = ivec2(uSkyFullRes) - ivec2(1);
+    ivec2 b = ivec2(gl_FragCoord.xy) * 2;
+    float d0 = texelFetch(uSkySceneDepth, clamp(b,                ivec2(0), maxPx), 0).r;
+    float d1 = texelFetch(uSkySceneDepth, clamp(b + ivec2(-1,-1), ivec2(0), maxPx), 0).r;
+    float d2 = texelFetch(uSkySceneDepth, clamp(b + ivec2( 2,-1), ivec2(0), maxPx), 0).r;
+    float d3 = texelFetch(uSkySceneDepth, clamp(b + ivec2(-1, 2), ivec2(0), maxPx), 0).r;
+    float d4 = texelFetch(uSkySceneDepth, clamp(b + ivec2( 2, 2), ivec2(0), maxPx), 0).r;
+    if (max(d0, max(max(d1, d2), max(d3, d4))) < 0.99985) discard;
+  }
+
   vec3 rd = normalize(vRayDir);
   vec3 sun = normalize(uSunDir);
   vec3 moon = dot(uMoonDir, uMoonDir) > 1e-4 ? normalize(uMoonDir) : vec3(-0.415, 0.356, -0.837);

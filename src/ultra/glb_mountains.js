@@ -212,18 +212,18 @@ function populateIRLNagwainHillsideForest(forestSys, dem, splatSamplers) {
                 bAttempts++;
                 const wz = -220.0 + rand() * 520.0;
                 const bankEdge = riverCenterX(wz) - riverHalfW(wz) - 6.0;
-                const wx = bankEdge - 4.0 - Math.pow(rand(), 1.40) * 65.0;
+                const wx = bankEdge - 8.5 - Math.pow(rand(), 1.35) * 62.0;
                 const h = dem.sampleDEM(wx, wz);
-                if (h < 1.0 || h > 28.0) continue;
+                if (h < 2.2 || h > 28.0) continue;
                 const isBush = rand() < 0.62 || h < 7.0;
                 const row = isBush ? 3 : Math.floor(rand() * 3);
                 const lum = 0.62 + rand() * 0.24;
                 const warm = rand();
                 outBroadleafs.push({
                     x: wx,
-                    y: h - (isBush ? 0.55 : 0.95),
+                    y: h - (isBush ? 0.10 : 0.75),
                     z: wz,
-                    height: isBush ? (3.2 + rand() * 2.8) : (10.5 + rand() * 6.5),
+                    height: isBush ? (4.0 + rand() * 2.8) : (10.5 + rand() * 6.5),
                     widthScale: isBush ? (1.05 + rand() * 0.45) : (0.92 + rand() * 0.28),
                     row,
                     yaw: rand() * Math.PI * 2,

@@ -128,9 +128,9 @@ export function createOpticalBeasRiver({
     const hasFloatRT = renderer.capabilities.isWebGL2 && Boolean(gl.getExtension('EXT_color_buffer_float'));
     const reflType = hasFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType;
 
-    // 0.35x HDR planar reflection target (2x fewer reflected pixels/cloud steps; masked cleanly by wave ripple)
-    let rw = Math.max(2, Math.round(width * pixelRatio * 0.35));
-    let rh = Math.max(2, Math.round(height * pixelRatio * 0.35));
+    // 0.28x HDR planar reflection target (masked cleanly by wave ripple)
+    let rw = Math.max(2, Math.round(width * pixelRatio * 0.28));
+    let rh = Math.max(2, Math.round(height * pixelRatio * 0.28));
     const reflRT = new THREE.WebGLRenderTarget(rw, rh, {
         type: reflType,
         format: THREE.RGBAFormat,
@@ -388,7 +388,7 @@ export function createOpticalBeasRiver({
         vec3 bedWorldPos = cameraPosition + camToSurf * ratio;
         float vertDepth = refrHitSky ? 2.2 : max(vWorldPos.y - bedWorldPos.y, 0.0);
 
-        vec3 bedLin = texture2D(uOpaqueColorTex, refrUv).rgb;
+        vec3 bedLin = refrHitSky ? (uSkyRiverAmbLin * 0.35) : texture2D(uOpaqueColorTex, refrUv).rgb;
         // 3D world-space animated caustics projected onto the actual submerged riverbed & boulders
         vec2 caustUv1 = bedWorldPos.xz * 0.38 + vec2(0.0, uTime * 0.42);
         vec2 caustUv2 = mat2(0.80, 0.60, -0.60, 0.80) * bedWorldPos.xz * 0.46 + vec2(uTime * 0.24, uTime * 0.56);
@@ -402,16 +402,16 @@ export function createOpticalBeasRiver({
                       * (1.0 - distAA * 0.80);
         bedLin += uSunLin * caustic * 1.10 * sunUp * directVis;
 
-        // Cold high-contrast glacial Beas River optics (clear cobble shallows -> deep dark slate-teal channel)
-        float optPath = min(waterRayLen, vertDepth * 2.15 + 0.08);
-        vec3 transmittance = exp(-optPath * vec3(0.76, 0.38, 0.31));
+        // Moody realistic dark Himalayan Beas River optics (dark wet cobble shallows -> deep slate-emerald channel!)
+        float optPath = min(waterRayLen, vertDepth * 2.35 + 0.08);
+        vec3 transmittance = exp(-optPath * vec3(1.28, 0.76, 0.72));
         vec3 skyAmbientLin = uSkyRiverAmbLin * canyonAO;
-        vec3 siltBase = vec3(0.0075, 0.024, 0.028) * mix(vec3(1.0), uSkyHorizWarmLin * 1.10, uSunsetFactor * 0.32);
+        vec3 siltBase = vec3(0.0040, 0.0112, 0.0124) * mix(vec3(1.0), uSkyHorizWarmLin * 1.10, uSunsetFactor * 0.32);
         vec3 siltScatter = siltBase * (0.34 + 0.66 * directVis) * (skyAmbientLin * 0.58 + uSunLin * (0.38 * sunUp))
-                         + vec3(0.001, 0.0035, 0.0045) * (1.0 - uNightFactor * 0.72);
+                         + vec3(0.0006, 0.0018, 0.0022) * (1.0 - uNightFactor * 0.72);
         float crestGlow = smoothstep(0.56, 0.90, hC) * (0.28 + 0.72 * turb) * sunUp * directVis;
-        vec3 bodyCol = bedLin * transmittance + siltScatter * (1.0 - transmittance)
-                     + vec3(0.010, 0.044, 0.048) * crestGlow * 0.45;
+        vec3 bodyCol = (bedLin * 0.76) * transmittance + siltScatter * (1.0 - transmittance)
+                     + vec3(0.005, 0.018, 0.020) * crestGlow * 0.35;
 
         // 4. Real Oblique-Clipped Planar Mirror Reflection (Mountains, Autumn Trees, Cottages & Volumetric Clouds!)
         vec2 reflUvBase = (vReflClip.xy / max(vReflClip.w, 1e-4)) * 0.5 + 0.5;
@@ -456,15 +456,15 @@ export function createOpticalBeasRiver({
         float rapidPatch = texture2D(uWaterNormTex, flowCoord * vec2(0.022, 0.014) + vec2(0.0, uTime * 0.08)).a * 0.62
                          + texture2D(uWaterNormTex, flowCoord * vec2(0.048, 0.035) + vec2(uTime * 0.02, uTime * 0.14)).a * 0.38;
         float shoalBand = smoothstep(0.20, 0.55, vertDepth) * (1.0 - smoothstep(1.35, 2.20, vertDepth) * 0.35);
-        float rapidWhitewater = smoothstep(0.54, 0.78, rapidPatch * 0.58 + hC * 0.26 + lacyWeb * 0.44) * shoalBand;
+        float rapidWhitewater = smoothstep(0.62, 0.84, rapidPatch * 0.56 + hC * 0.24 + lacyWeb * 0.44) * shoalBand;
 
         // Subtle broken cobble-edge foam (no solid white stripe along beach!)
         float contactDepth = 1.0 - smoothstep(0.01, 0.09, vertDepth);
         float contactFoam = smoothstep(0.48, 0.86, contactDepth * 0.65 + lacyWeb * 0.68)
                           * smoothstep(0.02, 0.20, contactDepth) * lacyWeb;
-        float bowSplash  = smoothstep(0.32, 0.74, bowWave * 1.10 + lacyWeb * 0.58) * smoothstep(0.14, 0.48, bowWave);
-        float wakeLace   = smoothstep(0.46, 0.84, wakeMask * 0.72 + lacyWeb * 0.76) * smoothstep(0.12, 0.38, wakeMask);
-        float foam = clamp(max(max(contactFoam * 0.65, bowSplash * 0.82), max(wakeLace * 0.70, rapidWhitewater * 0.88)), 0.0, 0.92);
+        float bowSplash  = smoothstep(0.44, 0.84, bowWave * 0.95 + lacyWeb * 0.62) * smoothstep(0.20, 0.55, bowWave) * lacyWeb;
+        float wakeLace   = smoothstep(0.58, 0.90, wakeMask * 0.48 + lacyWeb * 0.78) * smoothstep(0.22, 0.52, wakeMask) * lacyWeb;
+        float foam = clamp(max(max(contactFoam * 0.52, bowSplash * 0.78), max(wakeLace * 0.64, rapidWhitewater * 0.62)), 0.0, 0.86);
 
         vec3 foamShadLin = skyAmbientLin * 0.52 + vec3(0.015, 0.022, 0.036);
         vec3 foamCol = mix(foamShadLin, uRiverFoamLitLin * 1.18, 0.22 + 0.78 * directVis * sunUp);
@@ -545,8 +545,8 @@ export function createOpticalBeasRiver({
             riverMat.uniforms.uCamNearFar.value.set(near, far);
         },
         resize(newW, newH, newPR = 1) {
-            rw = Math.max(2, Math.round(newW * newPR * 0.35));
-            rh = Math.max(2, Math.round(newH * newPR * 0.35));
+            rw = Math.max(2, Math.round(newW * newPR * 0.28));
+            rh = Math.max(2, Math.round(newH * newPR * 0.28));
             reflRT.setSize(rw, rh);
             lastReflFrame = -99;
         },
@@ -558,11 +558,11 @@ export function createOpticalBeasRiver({
             frustum.setFromProjectionMatrix(projScreenMatrix);
             if (!frustum.intersectsBox(riverBounds)) return;
 
-            // 2. Motion-adaptive throttle: every 2nd frame while walking/panning, every 4th frame idle
+            // 2. Motion-adaptive throttle: every 3rd frame while walking/panning, every 6th frame idle
             //    (strong river-wave normal distortion masks 1-frame reflection lag cleanly; saves ~50% refl GPU work!)
             mainCamera.getWorldDirection(tmpFwd);
             const moved = mainCamera.position.distanceToSquared(lastReflPos) > 0.0225 || tmpFwd.dot(lastReflFwd) < 0.999985;
-            const minGap = moved ? 2 : 4;
+            const minGap = moved ? 3 : 6;
             if (((frameIndex - lastReflFrame) & 1023) < minGap) return;
             lastReflPos.copy(mainCamera.position);
             lastReflFwd.copy(tmpFwd);

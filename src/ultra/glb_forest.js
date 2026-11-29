@@ -336,11 +336,13 @@ export async function upgradeFarForestWithGLBs(
                             b: lum * (0.86 - warm * 0.06),
                         });
                     } else if (irl) {
+                        // Keep far-bank wild bushes tucked up against the tree trunks (never sunken like dark bugs on the bare ramp!)
+                        const xBack = e.x < -45.0 ? (e.x - 4.5) : e.x;
                         irlBushList.push({
-                            x: e.x,
-                            y: e.y - 0.35,
+                            x: xBack,
+                            y: e.y + 0.15,
                             z: e.z,
-                            height: Math.max(2.6, Math.min(5.0, e.baseHeight * 1.10)),
+                            height: Math.max(3.6, Math.min(6.2, e.baseHeight * 1.25)),
                             widthScale: 1.08 + warm * 0.35,
                             row: 3,
                             yaw: e.yaw,
@@ -382,6 +384,73 @@ export async function upgradeFarForestWithGLBs(
             }
         })
     );
+
+    // Populate the bare East terrace behind the low stone wall, South exit & North V-sunset trail (zero extra draw calls!)
+    if (octa || irl) {
+        const matureH = octa?.speciesData?.deodar_mature?.meta?.height || 14.0;
+        const spireH = octa?.speciesData?.deodar_spire?.meta?.height || 15.5;
+        let eSeed = 409123;
+        const eRand = () => {
+            eSeed = (Math.imul(eSeed, 1664525) + 1013904223) >>> 0;
+            return eSeed / 4294967296;
+        };
+        const pushEastWoodland = (wx, wz, yEst, isPineBias = 0.65) => {
+            // Never block cottages/veranda (x in [3, 20], z in [-15, 23]) or main walking corridor
+            if (wx > 2.5 && wx < 21.5 && wz > -16.0 && wz < 23.0) return;
+            if (wx < 4.5 && wz > -22.0 && wz < 48.0) return;
+            const lum = 0.56 + eRand() * 0.24;
+            const warm = eRand();
+            if (octa && eRand() < isPineBias) {
+                const isMature = eRand() < 0.80;
+                const targetH = 13.0 + eRand() * 9.5;
+                const entry = {
+                    x: wx, y: yEst - 0.6, z: wz,
+                    scale: targetH / (isMature ? matureH : spireH),
+                    yaw: eRand() * Math.PI * 2,
+                    r: lum * (0.64 + warm * 0.10),
+                    g: lum * (0.78 + warm * 0.10),
+                    b: lum * (0.66 + (1.0 - warm) * 0.10),
+                };
+                if (isMature) octaMatureList.push(entry);
+                else octaSpireList.push(entry);
+            } else if (irl) {
+                const isBush = eRand() < 0.42;
+                const targetList = isBush ? irlBushList : irlBroadleafList;
+                targetList.push({
+                    x: wx, y: yEst - (isBush ? 0.15 : 0.45), z: wz,
+                    height: isBush ? (3.4 + eRand() * 2.6) : (10.5 + eRand() * 6.5),
+                    widthScale: isBush ? (1.05 + eRand() * 0.40) : (0.94 + eRand() * 0.24),
+                    row: isBush ? 3 : Math.floor(eRand() * 3),
+                    yaw: eRand() * Math.PI * 2,
+                    mirror: eRand() < 0.5 ? -1.0 : 1.0,
+                    r: lum * (0.88 + warm * 0.12),
+                    g: lum * (0.94 + warm * 0.04),
+                    b: lum * (0.86 - warm * 0.06),
+                });
+            }
+        };
+
+        // 1) Behind low stone wall & North V-sunset east terrace (z = 24..165m, x = 6.8..42m)
+        for (let i = 0; i < 165; i++) {
+            const wz = 24.0 + eRand() * 142.0;
+            const wx = 6.8 + Math.pow(eRand(), 1.15) * 36.0;
+            const yEst = 2.4 + Math.max(0, (wx - 7.0) * 0.095);
+            pushEastWoodland(wx, wz, yEst, 0.62);
+        }
+        // 2) South retaining-wall terrace & south exit (z = -56..-16m, x = 5.8..38m)
+        for (let i = 0; i < 75; i++) {
+            const wz = -56.0 + eRand() * 40.0;
+            const wx = 5.8 + Math.pow(eRand(), 1.18) * 32.0;
+            const yEst = 2.5 + Math.max(0, (wx - 6.0) * 0.10);
+            pushEastWoodland(wx, wz, yEst, 0.64);
+        }
+        // 3) North trail framing trees (z = 54..155m, x = 1.5..12m -> trail curves naturally into forest!)
+        for (let i = 0; i < 42; i++) {
+            const wz = 54.0 + eRand() * 102.0;
+            const wx = 1.5 + eRand() * 10.5;
+            pushEastWoodland(wx, wz, 1.35 + Math.max(0, (wx - 4.0) * 0.15), 0.72);
+        }
+    }
 
     let total = 0;
     if (octa && octaMatureList.length > 0) {

@@ -3,21 +3,21 @@ import { cloudFieldUniforms, updateCloudFieldUniforms, syncCloudPrecompute } fro
 import { SkySpectrumController } from './src/engine/sky_spectrum.js';
 import { createValleyShadowSystem } from './src/ultra/valley_shadows.js';
 import { createValleyIBL } from './src/ultra/valley_ibl.js';
-import { createHDRComposer } from './src/ultra/hdr_composer.js';
-import { createOpticalBeasRiver } from './src/ultra/beas_river_optical.js';
+import { createHDRComposer } from './src/ultra/hdr_composer.js?v=opt5';
+import { createOpticalBeasRiver } from './src/ultra/beas_river_optical.js?v=opt8';
 import { createValleyFroxelSystem } from './src/ultra/valley_froxels.js';
 import { createUltraCloudBase3DTexture } from './src/ultra/clouds_ultra.js';
 import { createGTAOSSGISystem } from './src/ultra/gtao_ssgi.js?v=opt2';
 import { createValleyLife } from './src/ultra/valley_life.js';
 import { loadHimalayanPBRPack, applyHimalayanPBRPack } from './src/ultra/pbr_textures.js?v=opt1';
-import { upgradeFarForestWithGLBs } from './src/ultra/glb_forest.js?v=irl6';
-import { upgradeMountainsWithGLBs, reseatForestMeshesOnDEM, isOnMountainZone } from './src/ultra/glb_mountains.js?v=irl6';
-import { createOctahedralForestSystem } from './src/ultra/octahedral_forest.js?v=opt4';
+import { upgradeFarForestWithGLBs } from './src/ultra/glb_forest.js?v=opt8';
+import { upgradeMountainsWithGLBs, reseatForestMeshesOnDEM, isOnMountainZone } from './src/ultra/glb_mountains.js?v=opt7';
+import { createOctahedralForestSystem } from './src/ultra/octahedral_forest.js?v=opt5';
 import { createKulluIRLForestSystem } from './src/ultra/kullu_irl_forest.js?v=irl6';
-import { buildForegroundReality } from './src/ultra/foreground_reality.js?v=opt1';
+import { buildForegroundReality } from './src/ultra/foreground_reality.js?v=opt8';
 import { createStochasticGaussianSplatSystem } from './src/ultra/gaussian_splats.js?v=sdf1';
-import { createSDFBoulderSystem } from './src/ultra/sdf_boulders.js?v=sdf3';
-import { createMicroPropsAndDecals } from './src/ultra/micro_props_decals.js?v=sdf3';
+import { createSDFBoulderSystem } from './src/ultra/sdf_boulders.js?v=opt8';
+import { createMicroPropsAndDecals } from './src/ultra/micro_props_decals.js?v=opt6';
 
 const VERT_SRC = `
 out vec3 vRayDir;
@@ -468,7 +468,7 @@ export async function initRoamerSky({
     mountainMeshes = null,
     shoalBoulders = [],
 } = {}) {
-    const domeFragUrl = ultraHDR ? './src/ultra/clouds_cinematic.frag.glsl' : './src/shaders/fishbowl_dome.frag.glsl';
+    const domeFragUrl = ultraHDR ? './src/ultra/clouds_cinematic.frag.glsl?v=opt5' : './src/shaders/fishbowl_dome.frag.glsl';
     const [fragRes, shadowRes] = await Promise.all([
         fetch(domeFragUrl),
         fetch('./src/shaders/cloud_shadow_chunk.glsl'),
@@ -490,6 +490,9 @@ export async function initRoamerSky({
             ...cloudFieldUniforms,
             uCloudBase3D: { value: createUltraCloudBase3DTexture(128) },
             uCloudQuality: { value: 1.0 },
+            uSkyDepthCull: { value: 0.0 },
+            uSkySceneDepth: { value: cloudFieldUniforms.uCloudNoiseTex.value },
+            uSkyFullRes: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
         }
         : cloudFieldUniforms;
     const domeGeo = new THREE.BoxGeometry(100, 100, 100);
@@ -507,6 +510,7 @@ export async function initRoamerSky({
     const domeMesh = new THREE.Mesh(domeGeo, domeMat);
     domeMesh.frustumCulled = false;
     domeMesh.renderOrder = 1000;
+    domeMesh.layers.enable(2); // Layer 0 for planar reflection, Layer 2 for 0.5x depth-culled main sky!
     domeMesh.name = 'RoamerFishbowlCloudCap';
     domeMesh.userData.skipClay = true;
     scene.add(domeMesh);
@@ -638,7 +642,7 @@ export async function initRoamerSky({
             mat.envMapIntensity = 0.55;
         }
         mat.customProgramCacheKey = () => (
-            `roamer-cs-v28-${ultraHDR ? 'hdr' : 'ldr'}-${foliage ? 'f' : ''}${aerial ? 'a' : ''}${wetShore ? 'w' : ''}${mountain ? 'm' : ''}${heroBark ? 'b' : ''}${canopy ? 'c' : ''}${groundBlend ? 'g' : ''}${interior ? 'i' : ''}${relief ? 'r' : ''}`
+            `roamer-cs-v31-${ultraHDR ? 'hdr' : 'ldr'}-${foliage ? 'f' : ''}${aerial ? 'a' : ''}${wetShore ? 'w' : ''}${mountain ? 'm' : ''}${heroBark ? 'b' : ''}${canopy ? 'c' : ''}${groundBlend ? 'g' : ''}${interior ? 'i' : ''}${relief ? 'r' : ''}`
         );
         mat.onBeforeCompile = (shader) => {
             Object.assign(shader.uniforms, cloudFieldUniforms);
@@ -943,10 +947,14 @@ export async function initRoamerSky({
              // Authentic gravelly Himalayan cobble shingle on near beach, far shingle bar & submerged riverbed!
              float zClG = clamp(vRoamerWorldPos.z, -24.0, 34.0);
              float bwCxG = 0.54 * sin(zClG * 0.145) + 0.26 * cos(zClG * 0.08 - 0.45);
+             float nMeandG = smoothstep(26.0, 56.0, vRoamerWorldPos.z) * (3.2 * sin((vRoamerWorldPos.z - 26.0) * 0.042) + 1.5 * cos((vRoamerWorldPos.z - 26.0) * 0.095));
+             float sMeandG = smoothstep(-19.0, -44.0, vRoamerWorldPos.z) * (2.4 * sin((vRoamerWorldPos.z + 19.0) * 0.055) + 1.1 * cos((vRoamerWorldPos.z + 19.0) * 0.11));
+             float trailEdgeG = bwCxG + nMeandG + sMeandG;
              vec4 gMacroN = texture2D(uCloudNoiseTex, vRoamerWorldPos.xz * 0.014 + vec2(0.17, 0.43));
              float gNoise = gMacroN.a * 1.4;
-             float nearShingle = 1.0 - smoothstep(bwCxG - 5.2, bwCxG - 2.1, vRoamerWorldPos.x + gNoise);
-             float farShingleBar = 1.0 - smoothstep(wRc - wRw - 15.0, wRc - wRw - 23.0, vRoamerWorldPos.x - gNoise);
+             // Extend cool rocky gravel cleanly from meandering near trail edge -> under river -> across entire far bank!
+             float nearShingle = 1.0 - smoothstep(trailEdgeG - 4.4, trailEdgeG - 1.2, vRoamerWorldPos.x + (gNoise - 0.7) * 1.5);
+             float farShingleBar = 1.0 - smoothstep(wRc - wRw - 22.0, wRc - wRw - 32.0, vRoamerWorldPos.x - gNoise);
              wGravelMask = clamp(nearShingle * farShingleBar, 0.0, 1.0);
              if (wGravelMask > 0.01) {
                // Domain-warped non-periodic shingle sampling using cached noise texture (replaces 6x Simplex2D!)
@@ -958,18 +966,19 @@ export async function initRoamerSky({
                vec3 gCol2 = texture2D(uRiverGravelMap, gUv2).rgb;
                float gPatch = smoothstep(0.28, 0.74, gMacroN.b);
                vec3 gravelCol = mix(gCol1, gCol2, 0.36 + 0.34 * gPatch);
-               // River-sorted pale sandy silt ribbons & darker damp cobble pockets across wide gravel bars
+               // Desaturate warm ochre gravel into authentic cool ash-grey Beas river granite + pale sand & braided damp silt
+               float gLum = dot(gravelCol, vec3(0.2126, 0.7152, 0.0722));
+               gravelCol = mix(vec3(gLum), gravelCol, 0.36) * vec3(0.95, 0.97, 1.04);
                float barWave = texture2D(uCloudNoiseTex, vec2((vRoamerWorldPos.x - wRc) * 0.025, vRoamerWorldPos.z * 0.0045)).r;
-               float siltRibbon = smoothstep(0.62, 0.86, barWave) * smoothstep(-0.15, 0.35, vRoamerWorldPos.y);
-               gravelCol = mix(gravelCol, vec3(0.46, 0.44, 0.40) * (0.88 + 0.24 * gCol2.r), siltRibbon * 0.58);
+               // Keep pale dry sand ribbons strictly above water (y > 0.05) so underwater bed stays dark wet rock!
+               float siltRibbon = smoothstep(0.62, 0.86, barWave) * smoothstep(0.05, 0.45, vRoamerWorldPos.y);
+               float dampBraid  = smoothstep(0.32, 0.62, 1.0 - barWave) * smoothstep(-0.20, 0.55, vRoamerWorldPos.y);
+               gravelCol = mix(gravelCol, vec3(0.28, 0.275, 0.255) * (0.86 + 0.28 * gCol2.r), siltRibbon * 0.62);
+               gravelCol = mix(gravelCol, vec3(0.115, 0.112, 0.104) * (0.84 + 0.32 * gCol1.r), dampBraid * 0.45);
                gravelCol *= (0.76 + 0.40 * gMacroN.a);
-               // Undo dark vertex-color underwater tint so submerged cobbles refract cleanly!
-               #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
-               vec3 invTint = vec3(1.0) / max(vColor.rgb, vec3(0.22));
-               #else
-               vec3 invTint = vec3(1.0);
-               #endif
-               vec3 unlitGravel = gravelCol * mix(vec3(1.0), invTint * 0.78, smoothstep(0.45, -0.25, vRoamerWorldPos.y));
+               // Realistic dark wet charcoal-slate cobbles under the Beas River (kills bright tan underwater sand bug!)
+               float submergeDark = mix(1.0, 0.36, smoothstep(0.15, -0.45, vRoamerWorldPos.y));
+               vec3 unlitGravel = gravelCol * submergeDark * mix(vec3(1.0), vec3(0.84, 0.92, 0.96), smoothstep(0.10, -0.40, vRoamerWorldPos.y));
                diffuseColor.rgb = mix(diffuseColor.rgb, unlitGravel, wGravelMask * 0.94);
                vec2 gnA = texture2D(uRiverGravelNorm, gUv1).rg * 2.0 - 1.0;
                vec2 gnB = texture2D(uRiverGravelNorm, gUv2).rg * 2.0 - 1.0;
