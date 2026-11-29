@@ -270,7 +270,7 @@
       <button id="btn-clay" class="hud-btn" title="Toggle Clay / Material Inspection (M)">Clay Inspect (M)</button>
       <button id="btn-sunset" class="hud-btn" title="Toggle V-Notch Golden Sunset (G)">V-Notch Sunset (G)</button>
       <button id="btn-cycle" class="hud-btn" title="Auto-Cycle Midday -> Sunset -> Night (P)">Play Cycle (P)</button>
-      <button id="btn-audio" class="hud-btn" title="Toggle Ambient River & Wind Sound (A)">Sound: Off (A)</button>
+      <button id="btn-audio" class="hud-btn" title="Toggle Ambient River & Wind Sound (U)">Sound: Off (U)</button>
       <button id="btn-dof" class="hud-btn" title="Toggle Cinema Autofocus Depth-of-Field (B)">Lens DoF (B)</button>
       <button id="btn-tour" class="hud-btn" title="Guided Flagship Showcase Tour (T)">Showcase Tour (T)</button>
       <button id="btn-cinema" class="hud-btn" title="Hide HUD Cinema Mode (H)">Cinema (H)</button>
@@ -5679,7 +5679,7 @@
       audioMaster.gain.setValueAtTime(audioMaster.gain.value, now);
       audioMaster.gain.linearRampToValueAtTime(audioEnabled ? 0.42 : 0.0, now + 0.55);
       btn.classList.toggle('active', audioEnabled);
-      btn.textContent = audioEnabled ? 'Sound: On (A)' : 'Sound: Off (A)';
+      btn.textContent = audioEnabled ? 'Sound: On (U)' : 'Sound: Off (U)';
       showToast(audioEnabled ? 'Ambient Beas River & Valley Wind ON' : 'Ambient Sound Muted');
     }
 
@@ -5689,11 +5689,12 @@
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       const code = e.code;
       keys.add(code);
+      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
       if (code === 'KeyF') setMode(player.mode === 'walk' ? 'fly' : 'walk');
       if (code === 'KeyM') toggleClayMode();
       if (code === 'KeyG') toggleVNotchSunset();
       if (code === 'KeyP') toggleTimeCycle();
-      if (code === 'KeyA') toggleAmbientAudio();
+      if (code === 'KeyU') toggleAmbientAudio();
       if (code === 'KeyB') toggleLensDof();
       if (code >= 'Digit1' && code <= 'Digit5') applyPreset(Number(code.slice(5)) - 1);
     });
@@ -5775,6 +5776,7 @@
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(calcOptimalDPR());
       renderer.setSize(window.innerWidth, window.innerHeight);
       if (roamerSky) roamerSky.resize(window.innerWidth, window.innerHeight);
     });

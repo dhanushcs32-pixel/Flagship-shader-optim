@@ -320,6 +320,9 @@ export class SkySpectrumController {
     return clamp(lerp(pts[i], pts[i + 1], s), 0, 1);
   }
 
+  get timeOfDay() { return this.time; }
+  set timeOfDay(u) { this.time = clamp(u, 0, 1); }
+
   setTime(u) {
     this.time = clamp(u, 0, 1);
     if (this.useRandomDrift) this.mood = this._evalDriftMood(this.time);

@@ -128,11 +128,11 @@ export function createFlagshipShowcase({ camera, skyController, onSyncTourButton
             tourTime = 0;
             lastCaptionIdx = -1;
             if (skyController) {
-                savedSkyTime = skyController.timeOfDay;
+                savedSkyTime = skyController.time;
                 savedAutoCycle = skyController.autoCycle;
                 savedCycleSpeed = skyController.cycleSpeed ?? 0.014;
                 // Start right in warm Golden Hour (0.34) & run LIVE Sunset -> Twilight -> Dawn cycle continuously!
-                skyController.timeOfDay = 0.34;
+                skyController.time = 0.34;
                 skyController.cycleSpeed = 0.0125;
                 skyController.autoCycle = true;
                 skyController.apply();
@@ -145,7 +145,7 @@ export function createFlagshipShowcase({ camera, skyController, onSyncTourButton
             flashHint('Live Sunset Showcase Active · Press V for X-Ray Inspector · T, Esc, or WASD to exit');
         } else {
             if (skyController) {
-                skyController.timeOfDay = savedSkyTime;
+                skyController.time = savedSkyTime;
                 skyController.autoCycle = savedAutoCycle;
                 skyController.cycleSpeed = savedCycleSpeed;
                 skyController.apply();

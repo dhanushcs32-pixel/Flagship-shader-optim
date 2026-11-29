@@ -1077,7 +1077,7 @@ export function createStochasticGaussianSplatSystem({
             toastEl.style.cssText = [
                 'position:fixed;bottom:64px;left:50%;transform:translateX(-50%);z-index:9999;',
                 'padding:8px 16px;border-radius:999px;pointer-events:none;font-family:system-ui,sans-serif;',
-                'background:rgba(12,20,28,0.86);border:1px solid rgba(110,235,180,0.45);backdrop-filter:blur(8px);',
+                'background:rgba(12,20,28,0.92);border:1px solid rgba(110,235,180,0.45);',
                 'color:#e6fff3;font-size:12px;letter-spacing:0.03em;transition:opacity 0.25s;opacity:0;',
             ].join('');
             document.body.appendChild(toastEl);

@@ -672,14 +672,6 @@ function injectGroundBrickWallRelief(mat, pack, cloudUniforms) {
                    p3 += dot(p3, p3.yzx + 33.33);
                    return fract((p3.xx + p3.yz) * p3.zy);
                  }
-                 vec2 gndRot(float a, vec2 v) {
-                   float c = cos(a), s = sin(a);
-                   return vec2(c * v.x - s * v.y, s * v.x + c * v.y);
-                 }
-                 vec2 gndUnrot(float a, vec2 v) {
-                   float c = cos(a), s = sin(a);
-                   return vec2(c * v.x + s * v.y, -s * v.x + c * v.y);
-                 }
                  // Locate 2 nearest Voronoi patches (each gets a random rotation & scale -> varied stone/leaf sizes!)
                  void gndVoronoi2(vec2 p, out vec2 id1, out vec2 id2, out float edgeGap) {
                    vec2 n = floor(p);
@@ -702,10 +694,7 @@ function injectGroundBrickWallRelief(mat, pack, cloudUniforms) {
                    }
                    edgeGap = sqrt(d2) - sqrt(d1);
                  }
-                 // Fast mip-0 height fetch for intermediate POM/shadow march steps (zero anisotropic stall!)
-                 float gndHeightFast(sampler2D hTex, vec2 xz, float f1, float ang1, vec2 off1) {
-                   return textureLod(hTex, gndRot(ang1, xz * f1) + off1, 0.0).r;
-                 }`
+`
             )
             .replace(
                 '#include <lights_physical_fragment>',
@@ -713,9 +702,11 @@ function injectGroundBrickWallRelief(mat, pack, cloudUniforms) {
                    vec2 gDx = dFdx(vGndWPos.xz);
                    vec2 gDy = dFdy(vGndWPos.xz);
                    vec3 gToCam = cameraPosition - vGndWPos;
-                   float gDist = length(gToCam);
-                   float gFade = (1.0 - smoothstep(11.0, 22.0, gDist)) * smoothstep(-0.32, -0.05, vGndWPos.y);
-                   if (gFade > 0.01 && vGndWNorm.y > 0.45) {
+                   float gDist2 = dot(gToCam, gToCam);
+                   if (gDist2 < 484.0 && vGndWPos.y > -0.32 && vGndWNorm.y > 0.45) {
+                     float gDist = sqrt(gDist2);
+                     float gFade = (1.0 - smoothstep(11.0, 22.0, gDist)) * smoothstep(-0.32, -0.05, vGndWPos.y);
+                     if (gFade > 0.01) {
                      vec3 gV = gToCam / max(gDist, 1e-4);
                      // Smooth organic domain-warped biome curve (ZERO floor() square blocks!)
                      float zCl = clamp(vGndWPos.z, -24.0, 34.0);
@@ -736,14 +727,13 @@ function injectGroundBrickWallRelief(mat, pack, cloudUniforms) {
                      float edgeGap;
                      gndVoronoi2(vGndWPos.xz * 0.48, vId1, vId2, edgeGap);
                      vec2 hA = gndHash2(vId1 + vec2(3.1, 7.7));
-                     vec2 hB = gndHash2(vId2 + vec2(3.1, 7.7));
                      vec2 hA2 = gndHash2(vId1 + vec2(19.4, 2.3));
-                     vec2 hB2 = gndHash2(vId2 + vec2(19.4, 2.3));
 
                      float ang1 = hA.x * 6.2831853;
-                     float ang2 = hB.x * 6.2831853;
+                     float cs1 = cos(ang1), sn1 = sin(ang1);
+                     mat2 R1 = mat2(cs1, sn1, -sn1, cs1);
+                     mat2 U1 = mat2(cs1, -sn1, sn1, cs1);
                      float sc1  = mix(0.84, 1.32, hA.y);
-                     float sc2  = mix(0.84, 1.32, hB.y);
                      // Larger realistic leaf scale (0.44) eliminates gritty tiny coffee-ground look!
                      float baseFreq = useGravel ? 0.96 : 0.44;
                      float f1 = baseFreq * sc1;
@@ -756,37 +746,52 @@ function injectGroundBrickWallRelief(mat, pack, cloudUniforms) {
                      vec2 pDir = (gV.xz / max(gV.y, 0.28)) * hScale;
                      vec2 curXZ = vGndWPos.xz;
                      vec2 stepXZ = pDir * (1.0 / 6.0);
+                     vec2 curUv1 = R1 * (curXZ * f1) + hA2;
+                     vec2 stepUv1 = R1 * (stepXZ * f1);
                      float layerD = 0.0;
                      float hSample = useGravel
-                       ? gndHeightFast(uGndGravelH, curXZ, f1, ang1, hA2)
-                       : gndHeightFast(uGndLeafH,   curXZ, f1, ang1, hA2);
+                       ? textureLod(uGndGravelH, curUv1, 0.0).r
+                       : textureLod(uGndLeafH,   curUv1, 0.0).r;
                      float prevH = hSample;
                      for (int s = 0; s < 6; s++) {
                        if ((1.0 - hSample) <= layerD) break;
                        prevH = hSample;
                        curXZ -= stepXZ;
+                       curUv1 -= stepUv1;
                        layerD += (1.0 / 6.0);
                        hSample = useGravel
-                         ? gndHeightFast(uGndGravelH, curXZ, f1, ang1, hA2)
-                         : gndHeightFast(uGndLeafH,   curXZ, f1, ang1, hA2);
+                         ? textureLod(uGndGravelH, curUv1, 0.0).r
+                         : textureLod(uGndLeafH,   curUv1, 0.0).r;
                      }
                      float afterD = (1.0 - hSample) - layerD;
                      float beforeD = (1.0 - prevH) - (layerD - 1.0 / 6.0);
                      float wt = clamp(afterD / min(afterD - beforeD, -1e-4), 0.0, 1.0);
                      vec2 hitXZ = curXZ + stepXZ * wt;
+                     vec2 uv1 = curUv1 + stepUv1 * wt;
                      float h1Hit = mix(hSample, prevH, wt);
                      float w1Hit = 1.0;
                      float hitH = h1Hit;
+                     mat2 R2 = mat2(1.0);
+                     mat2 U2 = mat2(1.0);
+                     vec2 hB2 = vec2(0.0);
+                     float f2 = baseFreq;
                      if (needSecond) {
-                       float f2h = baseFreq * sc2;
+                       vec2 hB = gndHash2(vId2 + vec2(3.1, 7.7));
+                       hB2 = gndHash2(vId2 + vec2(19.4, 2.3));
+                       float ang2 = hB.x * 6.2831853;
+                       float cs2 = cos(ang2), sn2 = sin(ang2);
+                       R2 = mat2(cs2, sn2, -sn2, cs2);
+                       U2 = mat2(cs2, -sn2, sn2, cs2);
+                       f2 = baseFreq * mix(0.84, 1.32, hB.y);
+                       vec2 uv2Hit = R2 * (hitXZ * f2) + hB2;
                        float h2Hit = useGravel
-                         ? gndHeightFast(uGndGravelH, hitXZ, f2h, ang2, hB2)
-                         : gndHeightFast(uGndLeafH,   hitXZ, f2h, ang2, hB2);
-                       float s1 = baseW1 + h1Hit * 0.36;
-                       float s2 = (1.0 - baseW1) + h2Hit * 0.36;
-                       float ma = max(s1, s2) - 0.12;
-                       float b1 = max(s1 - ma, 0.0);
-                       float b2 = max(s2 - ma, 0.0);
+                         ? textureLod(uGndGravelH, uv2Hit, 0.0).r
+                         : textureLod(uGndLeafH,   uv2Hit, 0.0).r;
+                       float scW1 = baseW1 + h1Hit * 0.36;
+                       float scW2 = (1.0 - baseW1) + h2Hit * 0.36;
+                       float ma = max(scW1, scW2) - 0.12;
+                       float b1 = max(scW1 - ma, 0.0);
+                       float b2 = max(scW2 - ma, 0.0);
                        w1Hit = b1 / max(b1 + b2, 1e-4);
                        hitH = mix(h2Hit, h1Hit, w1Hit);
                      }
@@ -795,35 +800,33 @@ function injectGroundBrickWallRelief(mat, pack, cloudUniforms) {
                      vec3 gSun = normalize(uGndSunDir);
                      float selfShad = 0.0;
                      if (gSun.y > 0.05 && gDist < 15.0) {
-                       vec2 lDir = (gSun.xz / max(gSun.y, 0.26)) * hScale;
+                       vec2 lDirUv1 = R1 * (((gSun.xz / max(gSun.y, 0.26)) * hScale) * f1);
                        for (int ls = 1; ls <= 3; ls++) {
                          float dh = float(ls) * 0.28 * (1.0 - hitH);
                          float hs = useGravel
-                           ? gndHeightFast(uGndGravelH, hitXZ + lDir * dh, f1, ang1, hA2)
-                           : gndHeightFast(uGndLeafH,   hitXZ + lDir * dh, f1, ang1, hA2);
+                           ? textureLod(uGndGravelH, uv1 + lDirUv1 * dh, 0.0).r
+                           : textureLod(uGndLeafH,   uv1 + lDirUv1 * dh, 0.0).r;
                          selfShad = max(selfShad, (hs - (hitH + dh)) * 4.2);
                        }
                      }
                      selfShad = clamp(selfShad, 0.0, 0.78) * gFade;
 
                      // Sample 100% razor-sharp parallax-shifted albedo & properly un-rotated tangent normal map
-                     vec2 uv1 = gndRot(ang1, hitXZ * f1) + hA2;
-                     vec2 dx1 = gndRot(ang1, gDx * f1);
-                     vec2 dy1 = gndRot(ang1, gDy * f1);
+                     vec2 dx1 = R1 * (gDx * f1);
+                     vec2 dy1 = R1 * (gDy * f1);
                      vec3 alb1 = useGravel ? textureGrad(uGndGravelAlb, uv1, dx1, dy1).rgb : textureGrad(uGndLeafAlb, uv1, dx1, dy1).rgb;
                      vec2 n1Raw = (useGravel ? textureGrad(uGndGravelNorm, uv1, dx1, dy1).rg : textureGrad(uGndLeafNorm, uv1, dx1, dy1).rg) * 2.0 - 1.0;
-                     vec2 nW1 = gndUnrot(ang1, n1Raw);
+                     vec2 nW1 = U1 * n1Raw;
 
                      vec3 pomAlb = alb1;
                      vec2 nW = nW1;
                      if (needSecond && w1Hit < 0.995) {
-                       float f2 = baseFreq * sc2;
-                       vec2 uv2 = gndRot(ang2, hitXZ * f2) + hB2;
-                       vec2 dx2 = gndRot(ang2, gDx * f2);
-                       vec2 dy2 = gndRot(ang2, gDy * f2);
+                       vec2 uv2 = R2 * (hitXZ * f2) + hB2;
+                       vec2 dx2 = R2 * (gDx * f2);
+                       vec2 dy2 = R2 * (gDy * f2);
                        vec3 alb2 = useGravel ? textureGrad(uGndGravelAlb, uv2, dx2, dy2).rgb : textureGrad(uGndLeafAlb, uv2, dx2, dy2).rgb;
                        vec2 n2Raw = (useGravel ? textureGrad(uGndGravelNorm, uv2, dx2, dy2).rg : textureGrad(uGndLeafNorm, uv2, dx2, dy2).rg) * 2.0 - 1.0;
-                       vec2 nW2 = gndUnrot(ang2, n2Raw);
+                       vec2 nW2 = U2 * n2Raw;
                        pomAlb = mix(alb2, alb1, w1Hit);
                        nW = mix(nW2, nW1, w1Hit);
                      }
@@ -835,10 +838,10 @@ function injectGroundBrickWallRelief(mat, pack, cloudUniforms) {
                      float finalGravelW = useGravel ? 1.0 : 0.0;
 
                      if (useGravel || inBlendBand) {
-                       vec2 gUvAlt = gndRot(ang1, hitXZ * (0.96 * sc1)) + hA2;
+                       vec2 gUvAlt = R1 * (hitXZ * (0.96 * sc1)) + hA2;
                        vec3 rawG = useGravel ? pomAlb : textureLod(uGndGravelAlb, gUvAlt, 0.0).rgb;
                        float gH  = useGravel ? hitH   : textureLod(uGndGravelH,   gUvAlt, 0.0).r;
-                       vec2 gN   = useGravel ? nW     : gndUnrot(ang1, textureLod(uGndGravelNorm, gUvAlt, 0.0).rg * 2.0 - 1.0);
+                       vec2 gN   = useGravel ? nW     : (U1 * (textureLod(uGndGravelNorm, gUvAlt, 0.0).rg * 2.0 - 1.0));
 
                        float gLum = dot(rawG, vec3(0.2126, 0.7152, 0.0722));
                        vec3 coolShingle = mix(vec3(gLum), rawG, 0.36) * vec3(0.95, 0.97, 1.04);
@@ -858,10 +861,10 @@ function injectGroundBrickWallRelief(mat, pack, cloudUniforms) {
                          finalH   = gH;
                          finalGravelW = 1.0;
                        } else {
-                         vec2 lUvAlt = gndRot(ang1, hitXZ * (0.44 * sc1)) + hA2;
+                         vec2 lUvAlt = R1 * (hitXZ * (0.44 * sc1)) + hA2;
                          vec3 rawL = useGravel ? textureLod(uGndLeafAlb, lUvAlt, 0.0).rgb : pomAlb;
                          float lH  = useGravel ? textureLod(uGndLeafH,   lUvAlt, 0.0).r   : hitH;
-                         vec2 lN   = useGravel ? gndUnrot(ang1, textureLod(uGndLeafNorm, lUvAlt, 0.0).rg * 2.0 - 1.0) : nW;
+                         vec2 lN   = useGravel ? (U1 * (textureLod(uGndLeafNorm, lUvAlt, 0.0).rg * 2.0 - 1.0)) : nW;
                          // Crisp dry parchment-tan grade on leaf carpet
                          rawL *= vec3(1.12, 1.04, 0.90);
                          // Height-map interlocking: curled leaves pile over gravel pockets while tall cobbles poke through!
@@ -892,6 +895,7 @@ function injectGroundBrickWallRelief(mat, pack, cloudUniforms) {
                        finalGravelW
                      );
                      roughnessFactor = mix(roughnessFactor, surfRough, applyW * 0.85);
+                     }
                    }
                  }
                  #include <lights_physical_fragment>`
@@ -938,7 +942,10 @@ function tagForegroundMaterials(scene, duskEmissiveMaterials, repatchMaterial, p
             } else if (slot === 'stone_wall' || slot === 'stucco' || slot === 'dark_wood' || slot === 'plank' || slot === 'lime_stucco' || slot === 'dark_timber' || slot === 'weathered_planks') {
                 mat.userData.roamerGroundBlend = { mode: 2.0, rainStreaks: (slot === 'stucco' || slot === 'lime_stucco' || slot === 'stone_wall') ? 1.0 : 0.0 };
                 if (slot === 'stone_wall' || slot === 'plank' || slot === 'weathered_planks') {
-                    mat.userData.roamerRelief = { scale: slot === 'stone_wall' ? 0.058 : 0.024 };
+                    mat.userData.roamerRelief = {
+                        scale: slot === 'stone_wall' ? 0.058 : 0.024,
+                        heightTex: slot === 'stone_wall' ? (pack?.stone_wall?.heightMap || null) : null,
+                    };
                 }
                 dirty = true;
             } else if (duskSet.has(mat)) {

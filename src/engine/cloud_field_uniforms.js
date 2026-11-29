@@ -12,8 +12,19 @@ dummyCityMapTex.colorSpace = THREE.NoColorSpace;
 dummyCityMapTex.needsUpdate = true;
 
 const sharedCloudNoiseTex = createCloudNoiseTexture(THREE, 256);
-const sharedCloudBase3D = createCloudBase3DTexture(THREE, 64);
 const sharedCloudDetail3D = createCloudDetail3DTexture(THREE, 64);
+const dummyCloudBase3D = new THREE.Data3DTexture(new Uint8Array([128]), 1, 1, 1);
+dummyCloudBase3D.format = THREE.RedFormat;
+dummyCloudBase3D.internalFormat = 'R8';
+dummyCloudBase3D.type = THREE.UnsignedByteType;
+dummyCloudBase3D.colorSpace = THREE.NoColorSpace;
+dummyCloudBase3D.needsUpdate = true;
+let sharedCloudBase3D64 = null;
+export function ensureCloudBase3D64(U = cloudFieldUniforms) {
+  if (!sharedCloudBase3D64) sharedCloudBase3D64 = createCloudBase3DTexture(THREE, 64);
+  if (U?.uCloudBase3D) U.uCloudBase3D.value = sharedCloudBase3D64;
+  return sharedCloudBase3D64;
+}
 
 const _smooth01 = (e0, e1, x) => {
   const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
@@ -38,7 +49,7 @@ export function createCloudFieldUniforms() {
     uFishbowlShadowStrength: { value: 0.62 },
     uCloudMorphSpeed: { value: 0.0035 },
     uCloudNoiseTex:   { value: sharedCloudNoiseTex },
-    uCloudBase3D:     { value: sharedCloudBase3D },
+    uCloudBase3D:     { value: dummyCloudBase3D },
     uCloudDetail3D:   { value: sharedCloudDetail3D },
     // Per-session random offsets for Layer 1 (xy) and golden-ratio Layer 2 (zw)
     uCloudSeed:       { value: new THREE.Vector4(0.17, 0.43, 0.61, 0.29) },

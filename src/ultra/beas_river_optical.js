@@ -180,6 +180,7 @@ export function createOpticalBeasRiver({
         uOpaqueDepthTex: { value: null },
         uInvRes: { value: new THREE.Vector2(1 / Math.max(1, width * pixelRatio), 1 / Math.max(1, height * pixelRatio)) },
         uCamNearFar: { value: new THREE.Vector2(0.1, 3200.0) },
+        uDepthLin: { value: new THREE.Vector2((1 / 3200.0) - (1 / 0.1), 1 / 0.1) },
         uRiverDataTex: { value: wakeTex },
         uWaterNormTex: { value: waterNormTex },
         uRiverZBounds: { value: wakeZBounds },
@@ -202,6 +203,7 @@ export function createOpticalBeasRiver({
       uniform mat4 uReflMatrix;
       varying vec3 vWorldPos;
       varying vec4 vReflClip;
+      varying vec2 vRiverCR;
 
       float riverCenterX(float z) {
         float d = max(-85.0 - z, 0.0);
@@ -227,6 +229,7 @@ export function createOpticalBeasRiver({
         wp.y += (swell * 0.024 + chop * 0.009) * channelMask;
         vWorldPos = wp.xyz;
         vReflClip = uReflMatrix * wp;
+        vRiverCR = vec2(rc, rw);
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
@@ -260,6 +263,7 @@ export function createOpticalBeasRiver({
       uniform sampler2D uOpaqueDepthTex;
       uniform vec2  uInvRes;
       uniform vec2  uCamNearFar;
+      uniform vec2  uDepthLin;
       uniform sampler2D uRiverDataTex;
       uniform sampler2D uWaterNormTex;
       uniform vec2  uRiverZBounds;
@@ -269,35 +273,19 @@ export function createOpticalBeasRiver({
 
       varying vec3 vWorldPos;
       varying vec4 vReflClip;
+      varying vec2 vRiverCR;
 
       ${cloudShadowChunk}
 
       float linearizeDepth(float d) {
-        float n = uCamNearFar.x;
-        float f = uCamNearFar.y;
-        return (n * f) / max(f - d * (f - n), 1e-4);
-      }
-
-      float riverCenterX(float z) {
-        float d = max(-85.0 - z, 0.0);
-        float meander = 4.8 * sin(z * 0.015 + 0.35)
-                      + 2.4 * cos(z * 0.035 - 0.80)
-                      + 1.1 * sin(z * 0.072 + 1.70);
-        return -42.5 + 0.0052 * d * d + meander;
-      }
-
-      float riverHalfW(float z) {
-        float d = max(-85.0 - z, 0.0);
-        float s = 0.0104 * d;
-        float varW = 21.5 + 3.6 * sin(z * 0.021 - 0.50) + 1.7 * cos(z * 0.053 + 1.10);
-        return varW * min(1.45, sqrt(1.0 + s * s));
+        return 1.0 / max(d * uDepthLin.x + uDepthLin.y, 1e-7);
       }
 
       void main() {
         vec2 screenUv = gl_FragCoord.xy * uInvRes;
 
-        float rc = riverCenterX(vWorldPos.z);
-        float rw = riverHalfW(vWorldPos.z);
+        float rc = vRiverCR.x;
+        float rw = vRiverCR.y;
         float inWakeZ = step(uRiverZBounds.x, vWorldPos.z) * step(vWorldPos.z, uRiverZBounds.y);
         vec2 rUv = vec2(
           clamp((vWorldPos.x - (rc - rw)) / (2.0 * rw), 0.0, 1.0),
@@ -436,15 +424,17 @@ export function createOpticalBeasRiver({
         vec3 Hsun = normalize(sun + V);
         float ndh = max(dot(N, Hsun), 0.0);
         float specPow = mix(320.0, 64.0, distAA);
-        float tightGlint = pow(max(ndh, 1e-4), specPow) * mix(3.8, 1.1, distAA);
-        float broadPath  = pow(max(ndh, 1e-4), mix(36.0, 16.0, uSunsetFactor)) * (0.18 + 0.72 * uSunsetFactor);
+        float logNdh = log2(max(ndh, 1e-4));
+        float tightGlint = exp2(logNdh * specPow) * mix(3.8, 1.1, distAA);
+        float broadPath  = exp2(logNdh * mix(36.0, 16.0, uSunsetFactor)) * (0.18 + 0.72 * uSunsetFactor);
         waterCol += uRiverGlintLin * (tightGlint + broadPath) * sunUp * directVis * shoreBlend;
 
         float moonUp = smoothstep(0.02, 0.16, moon.y) * smoothstep(0.28, 0.82, uNightFactor);
         if (moonUp > 0.01) {
           vec3 Hmoon = normalize(moon + V);
           float mDotH = max(dot(N, Hmoon), 1e-4);
-          float mSpec = pow(mDotH, 160.0) * 1.65 + pow(mDotH, 24.0) * 0.22;
+          float logM = log2(mDotH);
+          float mSpec = exp2(logM * 160.0) * 1.65 + exp2(logM * 24.0) * 0.22;
           waterCol += vec3(0.45, 0.58, 0.88) * mSpec * moonUp * shoreBlend;
         }
 
@@ -543,6 +533,8 @@ export function createOpticalBeasRiver({
             riverMat.uniforms.uOpaqueDepthTex.value = depthTex;
             riverMat.uniforms.uInvRes.value.set(invW, invH);
             riverMat.uniforms.uCamNearFar.value.set(near, far);
+            const invNear = 1.0 / near;
+            riverMat.uniforms.uDepthLin.value.set((1.0 / far) - invNear, invNear);
         },
         resize(newW, newH, newPR = 1) {
             rw = Math.max(2, Math.round(newW * newPR * 0.28));
