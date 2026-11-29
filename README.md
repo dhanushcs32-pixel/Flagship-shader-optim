@@ -4,7 +4,7 @@
 
 <br/>
 
-# Snower Valley — Beas River 3D WebGL Showcase
+# Snower Valley — 3D WebGL Showcase
 
 **A real-time, walkable Himalayan valley in your browser, plus an AI-assisted shader optimization toolkit that only keeps changes that look identical and run faster.**
 
