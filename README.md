@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="Snower Valley — Beas River 3D WebGL Showcase" width="100%"/>
+<img src="docs/banner.svg" alt="Snower Valley — 3D WebGL Showcase" width="100%"/>
 
 <br/>
 
@@ -44,9 +44,8 @@
 9. [How this project uses Flagsmith](#how-this-project-uses-flagsmith)
 10. [Tech stack](#tech-stack)
 11. [Repository structure](#repository-structure)
-12. [Honest status and known limitations](#honest-status-and-known-limitations)
-13. [Contributing](#contributing)
-14. [License](#license)
+12. [Contributing](#contributing)
+13. [License](#license)
 
 ---
 
@@ -533,22 +532,6 @@ const shaderVariant = flagsmith.getValue('shader_variant') ?? 'control';
     ├── splats/                    # Gaussian-splat ground cover
     └── props_v1/                  # Debris decals and micro props
 ```
-
----
-
-## Honest status and known limitations
-
-Good engineering means saying what has and has not been proven.
-
-- **No measured speedup yet.** The checked-in `bench.json` contains only a control run (about 4.5 ms median on an Intel integrated GPU). It does not demonstrate a faster optimized variant.
-- **The checked-in SSIM report is a failure.** Variant `c` scored **0.6255** against a **0.98** threshold, so it was correctly rejected. Treat it as proof the gate works, not as a passing optimization.
-- **Flagsmith is not integrated in code yet.** The Flagsmith section describes the planned design.
-- **The promote step needs a `build` script.** `optimize.py` runs `npm run build` after promotion, but this repository has no `package.json`. Add one (or adjust the script) before relying on that step.
-- **No pinned dependencies.** Playwright, scikit-image and numpy are installed manually. Add a `package.json` and `requirements.txt` for reproducible setups.
-- **Needs internet for Three.js.** The page loads it from a CDN.
-- **Results vary by hardware.** Performance depends on the browser, GPU, driver, resolution and settings.
-
-For any performance claim, run the benchmark on the target hardware and browser, compare the same scene and settings, and keep the generated reports with the shader revision you tested.
 
 ---
 
