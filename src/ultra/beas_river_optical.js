@@ -558,10 +558,12 @@ export function createOpticalBeasRiver({
             frustum.setFromProjectionMatrix(projScreenMatrix);
             if (!frustum.intersectsBox(riverBounds)) return;
 
-            // 2. Motion-adaptive throttle: render every 2nd frame when camera is slow/idle, every frame when panning
+            // 2. Motion-adaptive throttle: every 2nd frame while walking/panning, every 4th frame idle
+            //    (strong river-wave normal distortion masks 1-frame reflection lag cleanly; saves ~50% refl GPU work!)
             mainCamera.getWorldDirection(tmpFwd);
             const moved = mainCamera.position.distanceToSquared(lastReflPos) > 0.0225 || tmpFwd.dot(lastReflFwd) < 0.999985;
-            if (!moved && ((frameIndex - lastReflFrame) & 1023) < 2) return;
+            const minGap = moved ? 2 : 4;
+            if (((frameIndex - lastReflFrame) & 1023) < minGap) return;
             lastReflPos.copy(mainCamera.position);
             lastReflFwd.copy(tmpFwd);
             lastReflFrame = frameIndex;

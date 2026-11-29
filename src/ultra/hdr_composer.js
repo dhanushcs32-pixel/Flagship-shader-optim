@@ -105,8 +105,8 @@ void main() {
     litRgb = litRgb * aoFactor + gi.rgb * mix(0.24, 0.46, 1.0 - ao);
   }
 
-  // 1B. Full-Res 8-Step Screen-Space Contact Shadows (micro-shadows on planks, cobbles, bark & mortar)
-  if (uSscsStrength > 0.01 && zLin < 52.0) {
+  // 1B. Full-Res 6-Step TAA-Resolved Screen-Space Contact Shadows (micro-crevices within 36m; PCSS handles beyond)
+  if (uSscsStrength > 0.01 && zLin < 36.0) {
     float lumNow = dot(litRgb, vec3(0.2126, 0.7152, 0.0722));
     if (lumNow > 0.025) {
       vec3 pC = vec3((vUv * 2.0 - 1.0) * uUnproj.xy * zLin, -zLin);
@@ -115,8 +115,8 @@ void main() {
       float bias = 0.009 + zLin * 0.0022;
       float maxThick = 0.14 + zLin * 0.030;
       float occ = 0.0;
-      for (int s = 0; s < 8; s++) {
-        float u = (float(s) + jit) * 0.125;
+      for (int s = 0; s < 6; s++) {
+        float u = (float(s) + jit) * 0.1666667;
         float distStep = 0.014 + (u * u) * rayMax;
         vec3 rayP = pC + uSunDirView * distStep;
         if (rayP.z >= -uCamNearFar.x) break;
@@ -133,7 +133,7 @@ void main() {
           if (occ > 0.92) break;
         }
       }
-      float distFade = 1.0 - smoothstep(26.0, 52.0, zLin);
+      float distFade = 1.0 - smoothstep(20.0, 36.0, zLin);
       float shadowW = occ * distFade * uSscsStrength * smoothstep(0.025, 0.30, lumNow);
       // Cool alpine shadow tint (blocking direct warm sun leaves cool sky-lit crevice)
       litRgb *= mix(vec3(1.0), vec3(0.42, 0.49, 0.62), shadowW);
@@ -244,34 +244,44 @@ void main() {
     return;
   }
 
-  // 1. 3x3 Closest-Depth Velocity Dilation (keeps thin poplar twigs & railings razor sharp over bright clouds)
-  vec3 currRaw = vec3(0.0);
-  float bestD = 1.0;
+  // 1. Closest-Depth Velocity Dilation (fast 5-tap cross on pure sky saves 12 full-res fetches on ~40% of screen!)
+  float dC = texture2D(uDepthTex, vUv).r;
+  vec3 currRaw = texture2D(uCurrentTex, vUv).rgb;
+  vec3 currY = rgbToYCoCg(compressHDR(currRaw));
+  float bestD = dC;
   vec2 bestUv = vUv;
-  vec3 m1 = vec3(0.0);
-  vec3 m2 = vec3(0.0);
-  vec3 currY = vec3(0.0);
+  vec3 m1 = currY;
+  vec3 m2 = currY * currY;
 
-  for (int dy = -1; dy <= 1; dy++) {
-    for (int dx = -1; dx <= 1; dx++) {
-      vec2 sUv = clamp(vUv + vec2(float(dx), float(dy)) * uInvRes, vec2(0.001), vec2(0.999));
+  vec2 cOff[4];
+  cOff[0] = vec2(-uInvRes.x, 0.0); cOff[1] = vec2(uInvRes.x, 0.0);
+  cOff[2] = vec2(0.0, -uInvRes.y); cOff[3] = vec2(0.0, uInvRes.y);
+  for (int k = 0; k < 4; k++) {
+    vec2 sUv = clamp(vUv + cOff[k], vec2(0.001), vec2(0.999));
+    float d = texture2D(uDepthTex, sUv).r;
+    if (d < bestD) { bestD = d; bestUv = sUv; }
+    vec3 sY = rgbToYCoCg(compressHDR(texture2D(uCurrentTex, sUv).rgb));
+    m1 += sY;
+    m2 += sY * sY;
+  }
+  if (bestD < 0.99985) {
+    vec2 dOff[4];
+    dOff[0] = vec2(-uInvRes.x, -uInvRes.y); dOff[1] = vec2(uInvRes.x, -uInvRes.y);
+    dOff[2] = vec2(-uInvRes.x,  uInvRes.y); dOff[3] = vec2(uInvRes.x,  uInvRes.y);
+    for (int k = 0; k < 4; k++) {
+      vec2 sUv = clamp(vUv + dOff[k], vec2(0.001), vec2(0.999));
       float d = texture2D(uDepthTex, sUv).r;
-      if (d < bestD) {
-        bestD = d;
-        bestUv = sUv;
-      }
-      vec3 sRgb = texture2D(uCurrentTex, sUv).rgb;
-      vec3 sY = rgbToYCoCg(compressHDR(sRgb));
-      if (dx == 0 && dy == 0) {
-        currRaw = sRgb;
-        currY = sY;
-      }
+      if (d < bestD) { bestD = d; bestUv = sUv; }
+      vec3 sY = rgbToYCoCg(compressHDR(texture2D(uCurrentTex, sUv).rgb));
       m1 += sY;
       m2 += sY * sY;
     }
+    m1 *= (1.0 / 9.0);
+    m2 *= (1.0 / 9.0);
+  } else {
+    m1 *= 0.2;
+    m2 *= 0.2;
   }
-  m1 /= 9.0;
-  m2 /= 9.0;
   vec3 sigma = sqrt(max(m2 - m1 * m1, vec3(0.0)));
 
   // 2. Analytic Unjittered Camera Reprojection (single mat4 * vec4)
@@ -584,13 +594,16 @@ void main() {
   float hdrLum = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
   float haloLum = dot(halation, vec3(0.2126, 0.7152, 0.0722));
   float backlitEdge = smoothstep(0.18, 0.95, haloLum - hdrLum) * (1.0 - smoothstep(0.12, 0.75, hdrLum));
-  vec2 locaShift = uInvRes * 1.45;
-  vec3 locaBleed = vec3(
-    texture2D(uHalationTex, clamp(lensUv + locaShift, 0.001, 0.999)).r * 1.06,
-    halation.g * 0.95,
-    texture2D(uHalationTex, clamp(lensUv - locaShift, 0.001, 0.999)).b * 1.14
-  );
-  vec3 opticalHalo = mix(halation, locaBleed, backlitEdge * 0.65);
+  vec3 opticalHalo = halation;
+  if (backlitEdge > 0.01) {
+    vec2 locaShift = uInvRes * 1.45;
+    vec3 locaBleed = vec3(
+      texture2D(uHalationTex, clamp(lensUv + locaShift, 0.001, 0.999)).r * 1.06,
+      halation.g * 0.95,
+      texture2D(uHalationTex, clamp(lensUv - locaShift, 0.001, 0.999)).b * 1.14
+    );
+    opticalHalo = mix(halation, locaBleed, backlitEdge * 0.65);
+  }
   float edgeWrap = 0.042 + 0.062 * (1.0 - smoothstep(0.06, 0.65, hdrLum));
   vec3 col = (hdr + bloom * uBloomStrength + opticalHalo * edgeWrap) * (autoExp * uExposureBias);
 

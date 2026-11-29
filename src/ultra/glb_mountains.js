@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const MTN_BASE = './assets/models/mountains';
 const PBR_BASE = './assets/textures/himalayan_pbr_textures_2k';
-const MTN_VER  = 'glo30_v1';
+const MTN_VER = 'irl_v4';
 
 function riverCenterX(z) {
     const d = Math.max(0.0, -85.0 - z);
@@ -34,7 +34,7 @@ function eastMtnJoinX(z) {
 export function isOnMountainZone(x, z) {
     const farEdge = riverCenterX(z) - riverHalfW(z) - 8.5;
     if (x < farEdge && z >= -620.0 && z <= 720.0) return true;
-    if (x <= -960.0 && z >= -900.0 && z <= 900.0) return true;
+    if (x <= -920.0 && z >= -900.0 && z <= 900.0) return true;
     if (x > eastMtnJoinX(z) && z >= -620.0 && z <= 720.0) return true;
     return false;
 }
@@ -105,217 +105,187 @@ export function reseatForestMeshesOnDEM(instMeshes, sampleDEM) {
     return moved;
 }
 
-function hash2D(x, z) {
-    const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453123;
-    return s - Math.floor(s);
+// Fast CPU sampler of a loaded 2K splatmap (downsampled once to 256x256 in < 2ms) so pines lock 1:1 to baked belts!
+function makeSplatSampler(tex, xMin, xMax, zMin, zMax) {
+    if (!tex?.image || typeof document === 'undefined') return null;
+    const S = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = S;
+    canvas.height = S;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(tex.image, 0, 0, S, S);
+    const data = ctx.getImageData(0, 0, S, S).data;
+    const invX = 1.0 / (xMax - xMin);
+    const invZ = 1.0 / (zMax - zMin);
+    return (wx, wz) => {
+        const u = Math.max(0, Math.min(0.999, (wx - xMin) * invX));
+        const v = Math.max(0, Math.min(0.999, (wz - zMin) * invZ));
+        const px = Math.floor(u * S);
+        const py = Math.floor(v * S);
+        const o = (py * S + px) * 4;
+        return {
+            tanEarth: data[o] / 255,
+            pineMask: data[o + 1] / 255,
+            ao: data[o + 2] / 255,
+            scree: data[o + 3] / 255,
+        };
+    };
 }
 
-function valueNoise2D(x, z) {
-    const ix = Math.floor(x), iz = Math.floor(z);
-    const fx = x - ix, fz = z - iz;
-    const ux = fx * fx * (3 - 2 * fx);
-    const uz = fz * fz * (3 - 2 * fz);
-    const a = hash2D(ix, iz);
-    const b = hash2D(ix + 1, iz);
-    const c = hash2D(ix, iz + 1);
-    const d = hash2D(ix + 1, iz + 1);
-    return (a + (b - a) * ux) * (1 - uz) + (c + (d - c) * ux) * uz;
-}
+// Scatters ~3,800 img3 Himalayan Deodar Pines across the broad Nagwain slopes & skyline + dark lower-bank bushes
+function populateIRLNagwainHillsideForest(forestSys, dem, splatSamplers) {
+    const octa = forestSys?.octa || null;
+    const irl = forestSys?.irl || null;
+    if (!octa || !dem?.sampleDEM) return 0;
 
-// Shared boundary feathering used by BOTH mountain geometry and slope-tree placement (zero floating trees!)
-function getMassifSanitizeFactor(wx, wz, specName) {
-    if (specName === 'PirPanjalBackdropGLB') {
-        const fXR = smooth01(-965.0, -1380.0, wx);
-        const fXL = smooth01(-2200.0, -1960.0, wx);
-        const fZ0 = smooth01(-900.0, -560.0, wz);
-        const fZ1 = smooth01(900.0, 560.0, wz);
-        return fXR * fXL * fZ0 * fZ1;
-    }
-    if (specName === 'EastKulluMassifGLB') {
-        const fZ0 = smooth01(-165.0, -55.0, wz);
-        const fZ1 = smooth01(680.0, 440.0, wz);
-        const fXR = smooth01(960.0, 840.0, wx);
-        return fZ0 * fZ1 * fXR;
-    }
-    if (specName === 'WestKulluMassifGLB') {
-        const fZ0 = smooth01(-310.0, -165.0, wz);
-        const fZ1 = smooth01(690.0, 460.0, wz);
-        const fBend = (wz < -170.0) ? smooth01(60.0, -90.0, wx) : 1.0;
-        return fZ0 * fZ1 * fBend;
-    }
-    return 1.0;
-}
+    const matureH = octa.speciesData.deodar_mature?.meta?.height || 14.0;
+    const spireH = octa.speciesData.deodar_spire?.meta?.height || 15.5;
+    const westMature = [], westSpire = [];
+    const eastMature = [], eastSpire = [];
+    const westLowerBroadleafs = [];
 
-// Populates ~3,400 realistic-scale alpine Deodar & foothill broadleaf groves on Copernicus Nagwain slopes (~6.8k tris total!)
-function populateOctahedralMountainForest(octaSystem, dem) {
-    if (!octaSystem || !dem?.sampleDEM) return 0;
-    const matureList = [];
-    const spireList = [];
-    const foothillAlderList = [];
-    const foothillThicketList = [];
-    const matureH = octaSystem.speciesData.deodar_mature?.meta?.height || 14.0;
-    const spireH = octaSystem.speciesData.deodar_spire?.meta?.height || 15.5;
-    const alderH = octaSystem.speciesData.broadleaf_alder?.meta?.height || 11.0;
-    const thicketH = octaSystem.speciesData.riparian_thicket?.meta?.height || 3.8;
-
-    let seed = 918273;
+    let seed = 884213;
     const rand = () => {
-        seed = (seed * 1664525 + 1013904223) >>> 0;
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         return seed / 4294967296;
     };
 
-    const eps = 12.0;
-    const scatterZone = (isWest, targetCount, xMin, xMax, zMin, zMax) => {
+    const eps = 10.0;
+    const scatterSide = (isWest, pineTarget, outMature, outSpire, outBroadleafs, xMin, xMax, zMin, zMax, sampler) => {
         let placed = 0;
         let attempts = 0;
-        while (placed < targetCount && attempts < targetCount * 22) {
+        while (placed < pineTarget && attempts < pineTarget * 14) {
             attempts++;
             const wx = xMin + rand() * (xMax - xMin);
             const wz = zMin + rand() * (zMax - zMin);
-            // Never spawn trees on feathered cut borders where the massif drops below river level
-            const specName = isWest ? 'WestKulluMassifGLB' : 'EastKulluMassifGLB';
-            if (getMassifSanitizeFactor(wx, wz, specName) < 0.88) continue;
 
             const riverEdge = isWest
-                ? (riverCenterX(wz) - riverHalfW(wz) - 18.0)
-                : (eastMtnJoinX(wz) + 12.0);
+                ? (riverCenterX(wz) - riverHalfW(wz) - 10.0)
+                : (eastMtnJoinX(wz) + 10.0);
             if (isWest ? (wx > riverEdge) : (wx < riverEdge)) continue;
 
             const h = dem.sampleDEM(wx, wz);
-            if (h < 6.0 || h > 275.0) continue;
+            if (h < 10.0 || h > 390.0) continue;
 
             const hL = dem.sampleDEM(wx - eps, wz);
             const hR = dem.sampleDEM(wx + eps, wz);
             const hD = dem.sampleDEM(wx, wz - eps);
             const hU = dem.sampleDEM(wx, wz + eps);
-            const dhdx = (hR - hL) / (2 * eps);
-            const dhdz = (hU - hD) / (2 * eps);
-            const slope = Math.hypot(dhdx, dhdz);
-            if (slope > 0.88) continue;
+            const slope = Math.hypot((hR - hL) / (2 * eps), (hU - hD) / (2 * eps));
+            if (slope > 1.05) continue;
 
-            const invL = 1.0 / Math.hypot(dhdx, 1.0, dhdz);
-            const nz = -dhdz * invL; // > 0 on shaded North-facing spur flanks
-            const curv = 0.25 * (hL + hR + hD + hU) - h;
-            const groveN = valueNoise2D(wx * 0.011 + 2.3, wz * 0.011 - 1.7) * 0.65
-                + valueNoise2D(wx * 0.028 - 4.1, wz * 0.028 + 3.2) * 0.35;
+            const sp = sampler ? sampler(wx, wz) : { pineMask: 0.75, scree: 0.0, tanEarth: 0.7 };
+            // Keep grey scree slides cleanly open just like IRL Nagwain!
+            if (sp.scree > 0.42) continue;
 
-            // Cohesive dense forest blankets in lower foothills & concave ravines (eliminates lonely "toy-pin" trees!)
-            const timberline = 1.0 - smooth01(165.0, 265.0, h);
-            const groveCluster = smooth01(0.44, 0.62, groveN);
-            const gullyDraw    = smooth01(0.18, 1.05, curv) * 0.96 * timberline;
-            const shadedFlank  = smooth01(0.08, 0.30, nz) * groveCluster * timberline;
-            const foothill     = (1.0 - smooth01(12.0, 96.0, h)) * (0.58 + 0.42 * groveCluster);
-            const prob = Math.min(1.0, Math.max(shadedFlank, gullyDraw, foothill));
-            if (rand() > prob) continue;
+            const curv = 0.25 * (hL + hR + hD + hU) - h; // negative on convex skyline ridges
+            const isSkyline = h > 210.0 && curv < -0.18;
+            const beltProb = isSkyline
+                ? Math.max(0.32, sp.pineMask)
+                : Math.min(1.0, sp.pineMask * 1.15 + (h < 190.0 ? 0.14 : 0.0));
+            if (rand() > beltProb) continue;
 
-            // Lower foothill transition (8..62m) mixes muted autumn broadleafs with Deodars
-            if (h < 56.0 && rand() < (1.0 - smooth01(10.0, 56.0, h)) * 0.38) {
-                const lum = 0.66 + rand() * 0.28;
-                const warm = rand();
-                foothillAlderList.push({
-                    x: wx,
-                    y: h - 2.2,
-                    z: wz,
-                    scale: (9.5 + rand() * 5.0) / alderH,
-                    yaw: rand() * Math.PI * 2,
-                    r: lum * (0.72 + warm * 0.10),
-                    g: lum * (0.72 - warm * 0.04),
-                    b: lum * (0.56 - warm * 0.06),
-                });
-                placed++;
-                continue;
-            }
-
-            const altShrink = 1.0 - smooth01(110, 265, h) * 0.28;
-            const treeH = (12.5 + rand() * 8.5) * altShrink;
-            const isMature = rand() < 0.78; // 78% lush mature Deodar kills repeating thin spire triangles
-            const lum = 0.62 + rand() * 0.28;
+            const altT = smooth01(40.0, 340.0, h);
+            const treeH = (15.5 + rand() * 8.5) * (1.0 - altT * 0.26);
+            const isMature = rand() < 0.82; // 82% full dark img3 Deodar pine + 18% tall spire
+            const lum = 0.56 + rand() * 0.26;
             const entry = {
                 x: wx,
-                y: h - 2.4,
+                y: h - 1.85,
                 z: wz,
                 scale: treeH / (isMature ? matureH : spireH),
                 yaw: rand() * Math.PI * 2,
-                r: lum * (0.66 + rand() * 0.10),
+                r: lum * (0.64 + rand() * 0.10),
                 g: lum * (0.78 + rand() * 0.10),
                 b: lum * (0.66 + rand() * 0.10),
             };
-            if (isMature) matureList.push(entry);
-            else spireList.push(entry);
+            if (isMature) outMature.push(entry);
+            else outSpire.push(entry);
             placed++;
+        }
+
+        // Minority dark evergreen broadleafs & wild bushes tucked along the lower rocky river edge (h = 1..28m)
+        if (outBroadleafs && irl) {
+            let bPlaced = 0;
+            let bAttempts = 0;
+            while (bPlaced < 180 && bAttempts < 2800) {
+                bAttempts++;
+                const wz = -220.0 + rand() * 520.0;
+                const bankEdge = riverCenterX(wz) - riverHalfW(wz) - 6.0;
+                const wx = bankEdge - 4.0 - Math.pow(rand(), 1.40) * 65.0;
+                const h = dem.sampleDEM(wx, wz);
+                if (h < 1.0 || h > 28.0) continue;
+                const isBush = rand() < 0.62 || h < 7.0;
+                const row = isBush ? 3 : Math.floor(rand() * 3);
+                const lum = 0.62 + rand() * 0.24;
+                const warm = rand();
+                outBroadleafs.push({
+                    x: wx,
+                    y: h - (isBush ? 0.55 : 0.95),
+                    z: wz,
+                    height: isBush ? (3.2 + rand() * 2.8) : (10.5 + rand() * 6.5),
+                    widthScale: isBush ? (1.05 + rand() * 0.45) : (0.92 + rand() * 0.28),
+                    row,
+                    yaw: rand() * Math.PI * 2,
+                    mirror: rand() < 0.5 ? -1.0 : 1.0,
+                    r: lum * (0.92 + warm * 0.14),
+                    g: lum * (0.98 + warm * 0.04),
+                    b: lum * (0.88 - warm * 0.08),
+                });
+                bPlaced++;
+            }
         }
     };
 
-    scatterZone(true,  1180, -1060, -74, -220, 480);
-    scatterZone(false,  580,    64, 820,  -80, 460);
+    scatterSide(true,  2650, westMature, westSpire, westLowerBroadleafs, -1040, -64, -340, 500, splatSamplers.west);
+    scatterSide(false, 1150, eastMature, eastSpire, null,                   60, 820, -140, 480, splatSamplers.east);
 
-    // Knit the far-bank woodland apron into the mountain base with low dense understory thickets
-    let tPlaced = 0;
-    let tAttempts = 0;
-    while (tPlaced < 340 && tAttempts < 3200) {
-        tAttempts++;
-        const wx = -155.0 + rand() * 86.0;
-        const wz = -170.0 + rand() * 440.0;
-        // Keep scrub tucked back under the tree canopy, off the pale shoreline gravel
-        const riverEdge = riverCenterX(wz) - riverHalfW(wz) - 14.0;
-        if (wx > riverEdge) continue;
-        const h = dem.sampleDEM(wx, wz);
-        if (h < 1.2 || h > 32.0) continue;
-        const lum = 0.52 + rand() * 0.28;
-        const warm = rand();
-        foothillThicketList.push({
-            x: wx,
-            y: h - 1.05,
-            z: wz,
-            scale: (2.8 + rand() * 2.8) / thicketH,
-            yaw: rand() * Math.PI * 2,
-            r: lum * (0.68 + warm * 0.10),
-            g: lum * (0.70 - warm * 0.04),
-            b: lum * (0.52 - warm * 0.06),
-        });
-        tPlaced++;
-    }
-
-    if (matureList.length > 0) {
-        octaSystem.addSpeciesBatch('deodar_mature', matureList, {
-            name: 'OctaMtnSlope_deodar_mature',
+    if (westMature.length > 0) {
+        octa.addSpeciesBatch('deodar_mature', westMature, {
+            name: 'OctaMtn_West_deodar_mature',
             skipReflection: true,
-            alpenglow: 0.65,
+            alpenglow: 0.56,
         });
     }
-    if (spireList.length > 0) {
-        octaSystem.addSpeciesBatch('deodar_spire', spireList, {
-            name: 'OctaMtnSlope_deodar_spire',
+    if (westSpire.length > 0) {
+        octa.addSpeciesBatch('deodar_spire', westSpire, {
+            name: 'OctaMtn_West_deodar_spire',
             skipReflection: true,
-            alpenglow: 0.65,
+            alpenglow: 0.56,
         });
     }
-    if (foothillAlderList.length > 0) {
-        octaSystem.addSpeciesBatch('broadleaf_alder', foothillAlderList, {
-            name: 'OctaMtnSlope_foothill_alder',
+    if (eastMature.length > 0) {
+        octa.addSpeciesBatch('deodar_mature', eastMature, {
+            name: 'OctaMtn_East_deodar_mature',
             skipReflection: true,
             alpenglow: 0.52,
         });
     }
-    if (foothillThicketList.length > 0) {
-        octaSystem.addSpeciesBatch('riparian_thicket', foothillThicketList, {
-            name: 'OctaMtnApron_riparian_thicket',
+    if (eastSpire.length > 0) {
+        octa.addSpeciesBatch('deodar_spire', eastSpire, {
+            name: 'OctaMtn_East_deodar_spire',
             skipReflection: true,
-            alpenglow: 0.38,
+            alpenglow: 0.52,
         });
     }
-    return matureList.length + spireList.length + foothillAlderList.length + foothillThicketList.length;
+    if (irl && westLowerBroadleafs.length > 0) {
+        irl.addTreeBatch('river_broadleaf_4k', westLowerBroadleafs, {
+            name: 'MtnIRLFoothill_Broadleaf',
+            skipReflection: false,
+            alpenglow: 0.42,
+        });
+    }
+    return westMature.length + westSpire.length + eastMature.length + eastSpire.length + westLowerBroadleafs.length;
 }
 
-function loadCanopyTexture(url, maxAnisotropy = 4) {
+function loadLinearMap(url, maxAnisotropy = 4, repeat = false) {
     return new Promise((resolve) => {
         new THREE.TextureLoader().load(
             url,
             (tex) => {
-                // CRITICAL: glTF UVs use flipY = false (origin top-left) so companion PNG must match!
-                tex.flipY = false;
-                tex.wrapS = THREE.ClampToEdgeWrapping;
-                tex.wrapT = THREE.ClampToEdgeWrapping;
+                tex.flipY = repeat ? true : false;
+                tex.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+                tex.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
                 tex.generateMipmaps = true;
                 tex.minFilter = THREE.LinearMipmapLinearFilter;
                 tex.magFilter = THREE.LinearFilter;
@@ -330,19 +300,19 @@ function loadCanopyTexture(url, maxAnisotropy = 4) {
     });
 }
 
-// Feathers outer massif cut edges & removes floating Pir Panjal wings and the folded -Z East bend slab
-function loadRepeatingPBRTex(url, isSRGB, maxAnisotropy = 4) {
+function loadSRGBRepeatMap(url, maxAnisotropy = 4) {
     return new Promise((resolve) => {
         new THREE.TextureLoader().load(
             url,
             (tex) => {
+                tex.flipY = true;
                 tex.wrapS = THREE.RepeatWrapping;
                 tex.wrapT = THREE.RepeatWrapping;
                 tex.generateMipmaps = true;
                 tex.minFilter = THREE.LinearMipmapLinearFilter;
                 tex.magFilter = THREE.LinearFilter;
                 tex.anisotropy = Math.min(4, maxAnisotropy);
-                tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+                tex.colorSpace = THREE.SRGBColorSpace;
                 tex.needsUpdate = true;
                 resolve(tex);
             },
@@ -352,158 +322,111 @@ function loadRepeatingPBRTex(url, isSRGB, maxAnisotropy = 4) {
     });
 }
 
-// Fast 4-Tap Dual-Octave + Analytic Ridged-Gully Himalayan Cliff, Talus Scree & Woodland Floor Shader (~3.5x faster!)
-function injectHimalayanMountainDetail(mat, detailTex) {
-    if (!detailTex?.cliffAlb || !detailTex?.cliffNorm) return;
+// Authentic IRL Nagwain Hillside Shader: warm dry tan pine-needle earth + muted olive-khaki summit + pale grey scree
+function injectNagwainIRLShader(mat, { geoNormTex, splatTex, detailTex, isBackdrop = false }) {
+    if (!geoNormTex || !splatTex || !detailTex?.cliffAlb) return;
     const prevCompile = mat.onBeforeCompile;
     const prevKey = mat.customProgramCacheKey;
-    mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}-mtnbiome-v4`;
+    mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}-nagwain-irl-v4-${isBackdrop ? 'bg' : 'fg'}`;
     mat.onBeforeCompile = (shader, renderer) => {
         if (prevCompile) prevCompile(shader, renderer);
-        shader.uniforms.uMtnCliffAlb = { value: detailTex.cliffAlb };
-        shader.uniforms.uMtnCliffNorm = { value: detailTex.cliffNorm };
-        shader.uniforms.uMtnFloorAlb = { value: detailTex.duffAlb || detailTex.cliffAlb };
+        shader.uniforms.uEroGeoNorm = { value: geoNormTex };
+        shader.uniforms.uEroSplat = { value: splatTex };
+        shader.uniforms.uEroCliffAlb = { value: detailTex.cliffAlb };
+        shader.uniforms.uEroCliffNorm = { value: detailTex.cliffNorm || detailTex.cliffAlb };
+        shader.uniforms.uEroDuffAlb = { value: detailTex.duffAlb || detailTex.cliffAlb };
+        shader.uniforms.uEroIsBackdrop = { value: isBackdrop ? 1.0 : 0.0 };
 
         shader.vertexShader = shader.vertexShader
             .replace(
                 '#include <common>',
                 `#include <common>
-                 varying vec3 vMtnWPos;
-                 varying vec3 vMtnWNorm;`
+                 varying vec3 vEroWPos;
+                 varying vec2 vEroUv;`
             )
             .replace(
                 '#include <worldpos_vertex>',
                 `#include <worldpos_vertex>
-                 vMtnWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-                 vMtnWNorm = normalize(mat3(modelMatrix) * objectNormal);`
+                 vEroWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+                 vEroUv = uv;`
             );
 
         shader.fragmentShader = shader.fragmentShader
             .replace(
                 '#include <common>',
                 `#include <common>
-                 varying vec3 vMtnWPos;
-                 varying vec3 vMtnWNorm;
-                 uniform sampler2D uMtnCliffAlb;
-                 uniform sampler2D uMtnCliffNorm;
-                 uniform sampler2D uMtnFloorAlb;
-
-                 float mtnHash(vec2 p) {
-                   p = fract(p * vec2(123.34, 456.21));
-                   p += dot(p, p + 45.32);
-                   return fract(p.x * p.y);
-                 }
-                 float mtnValN(vec2 p) {
-                   vec2 i = floor(p);
-                   vec2 f = p - i;
-                   f = f * f * (3.0 - 2.0 * f);
-                   return mix(
-                     mix(mtnHash(i), mtnHash(i + vec2(1.0, 0.0)), f.x),
-                     mix(mtnHash(i + vec2(0.0, 1.0)), mtnHash(i + vec2(1.0, 1.0)), f.x),
-                     f.y
-                   );
-                 }
-                 // 3-octave ridged erosion gullies & rocky ribs (pure ALU -> zero extra texture cost!)
-                 float mtnRidgeFbm(vec2 p) {
-                   float s = 0.0, a = 0.54;
-                   mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-                   for (int i = 0; i < 3; i++) {
-                     float n = 1.0 - abs(mtnValN(p) * 2.0 - 1.0);
-                     s += (n * n) * a;
-                     p = rot * p * 2.15 + vec2(7.3, 13.1);
-                     a *= 0.48;
-                   }
-                   return s;
-                 }`
+                 varying vec3 vEroWPos;
+                 varying vec2 vEroUv;
+                 uniform sampler2D uEroGeoNorm;
+                 uniform sampler2D uEroSplat;
+                 uniform sampler2D uEroCliffAlb;
+                 uniform sampler2D uEroCliffNorm;
+                 uniform sampler2D uEroDuffAlb;
+                 uniform float uEroIsBackdrop;`
             )
             .replace(
                 '#include <lights_physical_fragment>',
                 `{
-                   vec3 mWn = normalize(vMtnWNorm);
-                   float mSlope = 1.0 - clamp(mWn.y, 0.0, 1.0);
-                   float mY = vMtnWPos.y;
+                   vec3 geoN  = normalize(texture2D(uEroGeoNorm, vEroUv).rgb * 2.0 - 1.0);
+                   vec4 splat = texture2D(uEroSplat, vEroUv);
+                   float tanEarthM = splat.r; // warm dry tan pine-needle soil & sandy cuts
+                   float pineZoneM = splat.g; // sweeping mid-slope Chir Pine belt
+                   float cavAO     = splat.b; // soft geological fold AO
+                   float screeM    = splat.a; // pale grey scree slides & exposed rock
 
-                   // Analytic vertical erosion ravines + rock ribs (carves chiseled geology into 30m DEM!)
-                   vec2 rCoord = vec2(vMtnWPos.z * 0.0095 + vMtnWPos.x * 0.0055, mY * 0.0045);
-                   float ridgeH = mtnRidgeFbm(rCoord);
-                   float ridgeDX = mtnRidgeFbm(rCoord + vec2(0.06, 0.0)) - ridgeH;
-                   float ridgeDY = mtnRidgeFbm(rCoord + vec2(0.0, 0.06)) - ridgeH;
+                   float mY = vEroWPos.y;
+                   float slope = 1.0 - clamp(geoN.y, 0.0, 1.0);
 
-                   // Only 4 texture taps total (down from 15!) -> huge FPS win on iGPU
-                   vec2 uvCliffLo = vec2(vMtnWPos.z * 0.011 + vMtnWPos.x * 0.008, mY * 0.016);
-                   vec2 uvCliffHi = vec2(vMtnWPos.z * 0.044 - vMtnWPos.x * 0.032, mY * 0.052);
-                   vec2 uvFloor   = vMtnWPos.xz * 0.062;
-                   vec3 cliffAlb  = texture2D(uMtnCliffAlb, uvCliffLo).rgb * 0.55 + texture2D(uMtnCliffAlb, uvCliffHi).rgb * 0.45;
-                   vec3 floorAlb  = texture2D(uMtnFloorAlb, uvFloor).rgb;
-                   vec2 cnLo = texture2D(uMtnCliffNorm, uvCliffLo).rg * 2.0 - 1.0;
-                   vec2 cnHi = texture2D(uMtnCliffNorm, uvCliffHi).rg * 2.0 - 1.0;
+                   // Crisp 4-tap ground micro-texture (zero satellite blur, fast on iGPU)
+                   vec2 uvRockLo = vec2(vEroWPos.z * 0.012 + vEroWPos.x * 0.008, mY * 0.016);
+                   vec2 uvRockHi = vec2(vEroWPos.z * 0.048 - vEroWPos.x * 0.036, mY * 0.056);
+                   vec2 uvFloor  = vEroWPos.xz * 0.055;
+                   vec3 rockAlb  = texture2D(uEroCliffAlb, uvRockLo).rgb * 0.56 + texture2D(uEroCliffAlb, uvRockHi).rgb * 0.44;
+                   vec3 duffAlb  = texture2D(uEroDuffAlb, uvFloor).rgb;
+                   vec2 rnLo     = texture2D(uEroCliffNorm, uvRockLo).rg * 2.0 - 1.0;
+                   vec2 rnHi     = texture2D(uEroCliffNorm, uvRockHi).rg * 2.0 - 1.0;
 
-                   // Authentic late-November Kullu Valley palette (ZERO golf-course lawn green!)
-                   float fLuma = dot(floorAlb, vec3(0.299, 0.587, 0.114));
-                   float cLuma = dot(cliffAlb, vec3(0.299, 0.587, 0.114));
-                   float strata = 0.66 + 0.34 * sin(mY * 0.24 + vMtnWPos.z * 0.016 + ridgeH * 5.2);
-                   vec3 slateCliff = cliffAlb * vec3(0.60, 0.60, 0.63) * strata;
-                   vec3 screeCol   = cliffAlb * vec3(0.78, 0.75, 0.70) * (0.84 + 0.32 * ridgeH);
-                   // Dark pine-needle & leaf humus under far-bank trees
-                   vec3 woodDuff   = mix(vec3(fLuma), floorAlb, 0.55) * vec3(0.48, 0.45, 0.36) * (0.76 + 0.34 * ridgeH);
-                   // Dry weathered Himalayan highland grass with dark pine-olive hollows in ravines
-                   vec3 dryAlpine  = mix(vec3(fLuma), floorAlb, 0.45) * vec3(0.68, 0.62, 0.48) * (0.82 + 0.30 * cLuma);
-                   vec3 ravinePine = mix(vec3(fLuma), floorAlb, 0.35) * vec3(0.36, 0.41, 0.31);
-                   vec3 midSlope   = mix(ravinePine, dryAlpine, smoothstep(0.26, 0.74, ridgeH));
+                   float rLuma = dot(rockAlb, vec3(0.299, 0.587, 0.114));
+                   float dLuma = dot(duffAlb, vec3(0.299, 0.587, 0.114));
 
-                   float mCliff = smoothstep(0.10, 0.34, mSlope + (ridgeH - 0.48) * 0.52);
-                   float mHigh  = smoothstep(145.0, 290.0, mY);
-                   float mApron = 1.0 - smoothstep(10.0, 62.0, mY);
-                   float gullyAO = mix(0.56, 1.18, smoothstep(0.16, 0.82, ridgeH));
+                   // IRL Nagwain palette (matched directly to your 121709 & 121732 photos!)
+                   // 1) Upper hillside: muted olive-khaki mountain grass speckled with dark alpine scrub pockets
+                   float scrubSpeck = smoothstep(0.08, 0.22, rLuma);
+                   vec3 upperOlive  = mix(vec3(0.095, 0.115, 0.062), vec3(0.185, 0.185, 0.105), scrubSpeck) * (0.85 + 0.30 * dLuma);
 
-                   vec3 vegCol  = mix(midSlope, woodDuff, mApron * 0.90);
-                   vec3 rockCol = mix(slateCliff, screeCol, mHigh * 0.58);
-                   vec3 biomeCol = mix(vegCol, rockCol, mCliff) * gullyAO;
-                   diffuseColor.rgb = mix(diffuseColor.rgb * gullyAO, biomeCol, 0.92);
+                   // 2) Warm dry tan/ochre pine-needle earth & pale sandy soil peeking clearly under Chir Pine trunks!
+                   vec3 tanPineFloor = mix(vec3(dLuma), duffAlb, 0.52) * vec3(0.66, 0.54, 0.36) * (0.82 + 0.34 * rLuma);
 
-                   // Crisp multi-scale rock cliff + ravine normal relief visible across the full 150..2000m massif
-                   vec3 nDetail = vec3(cnLo.x * 0.72 + cnHi.x * 0.58 + ridgeDX * 4.2, cnLo.y * 0.45 + ridgeDY * 2.6, cnLo.y * 0.62 - cnHi.y * 0.48);
-                   vec3 mPertWn = normalize(mWn + nDetail * (0.64 + 0.68 * mCliff));
-                   vec3 mPertVn = normalize((viewMatrix * vec4(mPertWn, 0.0)).xyz);
-                   normal = normalize(mix(normal, mPertVn, 0.84));
-                   roughnessFactor = clamp(mix(0.96, 0.84, mCliff), 0.84, 0.98);
+                   // 3) Lush mixed grassy-earth lower bank right above the Beas River
+                   vec3 lowerBank    = mix(vec3(0.14, 0.17, 0.085), tanPineFloor * 0.92, smoothstep(0.07, 0.18, rLuma));
+
+                   // 4) Pale weathered grey Himalayan rock & scree chutes
+                   vec3 greyScree    = rockAlb * vec3(0.76, 0.75, 0.73) * (0.86 + 0.28 * rLuma);
+
+                   float lowerBand = 1.0 - smoothstep(10.0, 52.0, mY);
+                   float tanMix    = clamp(tanEarthM * 0.85 + pineZoneM * 0.38, 0.0, 1.0);
+                   float rockMix   = clamp(max(screeM * 0.92, smoothstep(0.26, 0.46, slope) * 0.78), 0.0, 1.0);
+
+                   vec3 surfCol = mix(upperOlive, tanPineFloor, tanMix * (1.0 - uEroIsBackdrop * 0.70));
+                   surfCol = mix(surfCol, lowerBank, lowerBand * 0.72);
+                   surfCol = mix(surfCol, greyScree, rockMix * 0.86);
+
+                   // Grounded canopy shadow under dense Chir Pine belts so darker crowns anchor naturally to tan earth
+                   surfCol *= mix(1.0, 0.62, pineZoneM * 0.72);
+
+                   float aoShade = mix(0.56, 1.12, clamp(cavAO, 0.0, 1.0));
+                   diffuseColor.rgb = surfCol * aoShade;
+
+                   float microAmp = 0.26 + 0.44 * rockMix;
+                   vec3 nPert = vec3(rnLo.x * 0.60 + rnHi.x * 0.45, 0.0, rnLo.y * 0.60 - rnHi.y * 0.45) * microAmp;
+                   vec3 finalWN = normalize(geoN + nPert);
+                   normal = normalize((viewMatrix * vec4(finalWN, 0.0)).xyz);
+                   roughnessFactor = clamp(mix(0.95, 0.86, rockMix), 0.85, 0.98);
                  }
                  #include <lights_physical_fragment>`
             );
     };
     mat.needsUpdate = true;
-}
-
-function sanitizeMountainMesh(obj, specName) {
-    const geo = obj.geometry;
-    const pos = geo?.attributes?.position;
-    if (!pos) return;
-    obj.updateWorldMatrix(true, false);
-    const worldMat = obj.matrixWorld;
-    const invMat = worldMat.clone().invert();
-    const v = new THREE.Vector3();
-    let modified = false;
-
-    for (let i = 0; i < pos.count; i++) {
-        v.fromBufferAttribute(pos, i).applyMatrix4(worldMat);
-        const wx = v.x, wy = v.y, wz = v.z;
-        const f = getMassifSanitizeFactor(wx, wz, specName);
-        const sinkY = specName === 'PirPanjalBackdropGLB' ? -28.0 : -14.0;
-        const nextY = sinkY + (wy - sinkY) * f;
-
-        if (Math.abs(nextY - wy) > 1e-4) {
-            v.y = nextY;
-            v.applyMatrix4(invMat);
-            pos.setXYZ(i, v.x, v.y, v.z);
-            modified = true;
-        }
-    }
-    if (modified) {
-        pos.needsUpdate = true;
-        geo.computeVertexNormals();
-        geo.computeBoundingBox();
-        geo.computeBoundingSphere();
-    }
 }
 
 export async function upgradeMountainsWithGLBs({
@@ -516,97 +439,108 @@ export async function upgradeMountainsWithGLBs({
     if (!valleyGroup) return { loaded: 0, dem: null };
     const loader = new GLTFLoader();
 
-    // Single native Copernicus GLO-30 massifs (Z in [-620, +720] & [-900, +900] — zero clone seams!)
     const specs = [
         {
+            key: 'west',
             name: 'WestKulluMassifGLB',
             url: `${MTN_BASE}/west_kullu_massif.glb?v=${MTN_VER}`,
-            canopyUrl: `${MTN_BASE}/west_canopy_data.png?v=${MTN_VER}`,
+            geoNormUrl: `${MTN_BASE}/west_normal_2k.png?v=${MTN_VER}`,
+            splatUrl: `${MTN_BASE}/west_splatmap_2k.png?v=${MTN_VER}`,
+            bounds: [-1120, -48, -620, 720],
             oldIdx: 0,
-            aerial: { startDist: 115.0, endDist: 1200.0, alpenglow: 0.92 },
-            normalGain: 1.75,
+            aerial: { startDist: 115.0, endDist: 1450.0, alpenglow: 0.92 },
             yOffset: -0.35,
+            isBackdrop: false,
         },
         {
+            key: 'east',
             name: 'EastKulluMassifGLB',
             url: `${MTN_BASE}/east_kullu_massif.glb?v=${MTN_VER}`,
-            canopyUrl: `${MTN_BASE}/east_canopy_data.png?v=${MTN_VER}`,
+            geoNormUrl: `${MTN_BASE}/east_normal_2k.png?v=${MTN_VER}`,
+            splatUrl: `${MTN_BASE}/east_splatmap_2k.png?v=${MTN_VER}`,
+            bounds: [8, 960, -620, 720],
             oldIdx: 1,
-            aerial: { startDist: 110.0, endDist: 1200.0, alpenglow: 0.90 },
-            normalGain: 1.65,
+            aerial: { startDist: 110.0, endDist: 1450.0, alpenglow: 0.88 },
             yOffset: -0.30,
+            isBackdrop: false,
         },
         {
+            key: 'backdrop',
             name: 'PirPanjalBackdropGLB',
             url: `${MTN_BASE}/pir_panjal_backdrop.glb?v=${MTN_VER}`,
-            canopyUrl: null,
+            geoNormUrl: `${MTN_BASE}/pir_panjal_normal_2k.png?v=${MTN_VER}`,
+            splatUrl: `${MTN_BASE}/pir_panjal_splatmap_2k.png?v=${MTN_VER}`,
+            bounds: [-2200, -920, -900, 900],
             oldIdx: 2,
-            aerial: { startDist: 320.0, endDist: 2400.0, alpenglow: 1.24 },
-            normalGain: 1.40,
+            aerial: { startDist: 320.0, endDist: 2600.0, alpenglow: 1.18 },
             yOffset: 0.0,
+            isBackdrop: true,
         },
     ];
 
+    const [cliffAlb, cliffNorm, duffAlb] = await Promise.all([
+        loadSRGBRepeatMap(`${PBR_BASE}/tier3_01_cliff_rock_uMtnDetailTex/albedo.jpg`, maxAnisotropy),
+        loadLinearMap(`${PBR_BASE}/tier3_01_cliff_rock_uMtnDetailTex/normal.jpg`, maxAnisotropy, true),
+        loadSRGBRepeatMap(`${PBR_BASE}/tier1_04_autumn_ground_texAutumnGround/albedo.jpg`, maxAnisotropy),
+    ]);
+    const detailTex = { cliffAlb, cliffNorm, duffAlb };
+
     let loaded = 0;
     const loadedRoots = [];
-
-    // Reuse already-cached 2K cliff_rock, moss_pad & autumn_ground scans for crisp mountain detail
-    const [cliffAlb, cliffNorm, duffAlb] = await Promise.all([
-        loadRepeatingPBRTex(`${PBR_BASE}/tier3_01_cliff_rock_uMtnDetailTex/albedo.jpg`, true, maxAnisotropy),
-        loadRepeatingPBRTex(`${PBR_BASE}/tier3_01_cliff_rock_uMtnDetailTex/normal.jpg`, false, maxAnisotropy),
-        loadRepeatingPBRTex(`${PBR_BASE}/tier1_04_autumn_ground_texAutumnGround/albedo.jpg`, true, maxAnisotropy),
-    ]);
-    const mtnDetailTex = { cliffAlb, cliffNorm, duffAlb };
+    const splatSamplers = {};
 
     const glbPromise = Promise.all(
         specs.map(async (spec) => {
             try {
-                const [gltf, canopyTex] = await Promise.all([
+                const [gltf, geoNormTex, splatTex] = await Promise.all([
                     loader.loadAsync(spec.url),
-                    spec.canopyUrl ? loadCanopyTexture(spec.canopyUrl, maxAnisotropy) : Promise.resolve(null),
+                    loadLinearMap(spec.geoNormUrl, maxAnisotropy, false),
+                    loadLinearMap(spec.splatUrl, maxAnisotropy, false),
                 ]);
+                if (splatTex && (spec.key === 'west' || spec.key === 'east')) {
+                    const [x0, x1, z0, z1] = spec.bounds;
+                    splatSamplers[spec.key] = makeSplatSampler(splatTex, x0, x1, z0, z1);
+                }
+
                 const root = gltf.scene;
                 root.name = spec.name;
                 root.position.set(0, spec.yOffset, 0);
 
                 root.traverse((obj) => {
                     if (!obj.isMesh) return;
-                    sanitizeMountainMesh(obj, spec.name);
                     obj.castShadow = false;
                     obj.receiveShadow = false;
-                    obj.frustumCulled = false;
+                    if (obj.geometry && !obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
+                    obj.frustumCulled = true;
 
-                    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-                    for (const mat of mats) {
-                        if (!mat || !mat.isMeshStandardMaterial) continue;
-                        if (mat.map) {
-                            mat.map.colorSpace = THREE.SRGBColorSpace;
-                            mat.map.anisotropy = maxAnisotropy;
-                        }
-                        if (mat.normalMap) {
-                            mat.normalMap.anisotropy = maxAnisotropy;
-                            mat.normalScale.set(spec.normalGain, spec.normalGain);
-                        }
-                        if (mat.roughnessMap) mat.roughnessMap.anisotropy = maxAnisotropy;
-
-                        mat.metalness = 0.0;
-                        mat.roughness = 0.94;
-                        mat.color.setRGB(0.90, 0.89, 0.88);
-                        mat.fog = false;
-                        mat.envMapIntensity = 0.28;
-                        mat.userData.roamerAerial = spec.aerial;
-                        if (canopyTex) {
-                            mat.userData.roamerCanopy = { map: canopyTex };
-                        }
-                        if (patchMaterial) patchMaterial(mat);
-                        injectHimalayanMountainDetail(mat, mtnDetailTex);
-                    }
+                    const mat = new THREE.MeshStandardMaterial({
+                        color: new THREE.Color(0xffffff),
+                        roughness: 0.92,
+                        metalness: 0.0,
+                        fog: false,
+                    });
+                    mat.envMapIntensity = 0.28;
+                    mat.userData.roamerAerial = spec.aerial;
+                    if (patchMaterial) patchMaterial(mat);
+                    injectNagwainIRLShader(mat, {
+                        geoNormTex,
+                        splatTex,
+                        detailTex,
+                        isBackdrop: spec.isBackdrop,
+                    });
+                    obj.material = mat;
                 });
 
                 valleyGroup.add(root);
                 loadedRoots.push(root);
+
                 const oldMesh = oldMountainMeshes[spec.oldIdx];
-                if (oldMesh) oldMesh.visible = false;
+                if (oldMesh) {
+                    oldMesh.visible = false;
+                    oldMesh.geometry?.dispose();
+                    if (Array.isArray(oldMesh.material)) oldMesh.material.forEach((m) => m?.dispose());
+                    else oldMesh.material?.dispose();
+                }
                 loaded++;
             } catch (err) {
                 console.warn(`[UltraMtn] Could not load ${spec.url}:`, err);
@@ -620,9 +554,11 @@ export async function upgradeMountainsWithGLBs({
     });
 
     const [, dem] = await Promise.all([glbPromise, demPromise]);
-    if (octaSystem && dem?.sampleDEM) {
-        const slopeCount = populateOctahedralMountainForest(octaSystem, dem);
-        console.info(`[UltraMtn] Populated ${slopeCount} octahedral Himalayan Deodars on real Copernicus Nagwain slopes.`);
+    if (octaSystem?.octa && dem?.sampleDEM) {
+        const treeCount = populateIRLNagwainHillsideForest(octaSystem, dem, splatSamplers);
+        console.info(
+            `[UltraMtn] Nagwain Pine Forest active: ${loaded}/3 broad massifs + ${treeCount} dark Deodar Pines & dark riverbank bushes (${treeCount * 2} tris!).`
+        );
     }
     return { loaded, dem, roots: loadedRoots };
 }

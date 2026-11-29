@@ -137,9 +137,13 @@ export function applyHimalayanPBRPack(scene, pack) {
             const repY = mat.map?.repeat?.y ?? 1;
             const clamp = Boolean(set.clamp);
 
+            const oldMap = mat.map, oldNorm = mat.normalMap, oldRough = mat.roughnessMap;
             mat.map = cloneWithRepeat(set.map, repX, repY, clamp);
             if (set.normalMap) mat.normalMap = cloneWithRepeat(set.normalMap, repX, repY, clamp);
             if (set.roughnessMap) mat.roughnessMap = cloneWithRepeat(set.roughnessMap, repX, repY, clamp);
+            if (oldMap && oldMap !== mat.map) oldMap.dispose();
+            if (oldNorm && oldNorm !== mat.normalMap) oldNorm.dispose();
+            if (oldRough && oldRough !== mat.roughnessMap) oldRough.dispose();
             if (set.metalnessMap && (isRoofDark || isRoofPink)) {
                 mat.metalnessMap = cloneWithRepeat(set.metalnessMap, repX, repY, clamp);
                 mat.metalness = 0.55;

@@ -142,7 +142,7 @@ void main() {
 
   vec3 giAcc = vec3(0.0);
   float visAcc = 0.0;
-  const int RAYS = 6;
+  const int RAYS = 4;
   const int STEPS = 3;
 
   for (int r = 0; r < RAYS; r++) {
@@ -348,13 +348,18 @@ export function createGTAOSSGISystem(renderer, width, height, pixelRatio = 1) {
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.autoClear = true;
 
-      quadMesh.material = c2Mat;
-      renderer.setRenderTarget(c2RT);
-      renderer.render(quadScene, orthoCam);
-
-      quadMesh.material = c1Mat;
-      renderer.setRenderTarget(c1RT);
-      renderer.render(quadScene, orthoCam);
+      // Alternate slow-changing far (1/8) & mid (1/4) Radiance Cascades on even/odd frames (TAA resolves smoothly!)
+      const forceBoth = frameIndex < 2;
+      if (forceBoth || (frameIndex & 1) === 0) {
+        quadMesh.material = c2Mat;
+        renderer.setRenderTarget(c2RT);
+        renderer.render(quadScene, orthoCam);
+      }
+      if (forceBoth || (frameIndex & 1) === 1) {
+        quadMesh.material = c1Mat;
+        renderer.setRenderTarget(c1RT);
+        renderer.render(quadScene, orthoCam);
+      }
 
       quadMesh.material = c0Mat;
       renderer.setRenderTarget(giHalfRT);

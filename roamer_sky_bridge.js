@@ -7,14 +7,17 @@ import { createHDRComposer } from './src/ultra/hdr_composer.js';
 import { createOpticalBeasRiver } from './src/ultra/beas_river_optical.js';
 import { createValleyFroxelSystem } from './src/ultra/valley_froxels.js';
 import { createUltraCloudBase3DTexture } from './src/ultra/clouds_ultra.js';
-import { createGTAOSSGISystem } from './src/ultra/gtao_ssgi.js';
+import { createGTAOSSGISystem } from './src/ultra/gtao_ssgi.js?v=opt2';
 import { createValleyLife } from './src/ultra/valley_life.js';
-import { loadHimalayanPBRPack, applyHimalayanPBRPack } from './src/ultra/pbr_textures.js?v=fnd1';
-import { upgradeFarForestWithGLBs } from './src/ultra/glb_forest.js?v=fnd4';
-import { upgradeMountainsWithGLBs, reseatForestMeshesOnDEM, isOnMountainZone } from './src/ultra/glb_mountains.js?v=fnd4';
-import { createOctahedralForestSystem } from './src/ultra/octahedral_forest.js?v=fnd4';
-import { buildForegroundReality } from './src/ultra/foreground_reality.js?v=fnd3';
-import { createStochasticGaussianSplatSystem } from './src/ultra/gaussian_splats.js?v=ph12';
+import { loadHimalayanPBRPack, applyHimalayanPBRPack } from './src/ultra/pbr_textures.js?v=opt1';
+import { upgradeFarForestWithGLBs } from './src/ultra/glb_forest.js?v=irl6';
+import { upgradeMountainsWithGLBs, reseatForestMeshesOnDEM, isOnMountainZone } from './src/ultra/glb_mountains.js?v=irl6';
+import { createOctahedralForestSystem } from './src/ultra/octahedral_forest.js?v=opt4';
+import { createKulluIRLForestSystem } from './src/ultra/kullu_irl_forest.js?v=irl6';
+import { buildForegroundReality } from './src/ultra/foreground_reality.js?v=opt1';
+import { createStochasticGaussianSplatSystem } from './src/ultra/gaussian_splats.js?v=sdf1';
+import { createSDFBoulderSystem } from './src/ultra/sdf_boulders.js?v=sdf3';
+import { createMicroPropsAndDecals } from './src/ultra/micro_props_decals.js?v=sdf3';
 
 const VERT_SRC = `
 out vec3 vRayDir;
@@ -463,6 +466,7 @@ export async function initRoamerSky({
     valleyGroup = null,
     forestRefs = null,
     mountainMeshes = null,
+    shoalBoulders = [],
 } = {}) {
     const domeFragUrl = ultraHDR ? './src/ultra/clouds_cinematic.frag.glsl' : './src/shaders/fishbowl_dome.frag.glsl';
     const [fragRes, shadowRes] = await Promise.all([
@@ -634,7 +638,7 @@ export async function initRoamerSky({
             mat.envMapIntensity = 0.55;
         }
         mat.customProgramCacheKey = () => (
-            `roamer-cs-v26-${ultraHDR ? 'hdr' : 'ldr'}-${foliage ? 'f' : ''}${aerial ? 'a' : ''}${wetShore ? 'w' : ''}${mountain ? 'm' : ''}${heroBark ? 'b' : ''}${canopy ? 'c' : ''}${groundBlend ? 'g' : ''}${interior ? 'i' : ''}${relief ? 'r' : ''}`
+            `roamer-cs-v28-${ultraHDR ? 'hdr' : 'ldr'}-${foliage ? 'f' : ''}${aerial ? 'a' : ''}${wetShore ? 'w' : ''}${mountain ? 'm' : ''}${heroBark ? 'b' : ''}${canopy ? 'c' : ''}${groundBlend ? 'g' : ''}${interior ? 'i' : ''}${relief ? 'r' : ''}`
         );
         mat.onBeforeCompile = (shader) => {
             Object.assign(shader.uniforms, cloudFieldUniforms);
@@ -878,8 +882,8 @@ export async function initRoamerSky({
            vec3 roamerRichAlb = max(diffuseColor.rgb + (diffuseColor.rgb - vec3(roamerLumaLin)) * 0.62, vec3(0.0));
            vec3 roamerGI = diffuseColor.rgb * (
              roamerZenithLin * (0.04 + 0.085 * roamerUpF) * roamerOpen * (1.0 - uNightFactor * 0.86)
-             + roamerGroundLin * (0.09 + 0.17 * roamerDownF) * (0.55 + 0.45 * roamerDirectVis)
-           ) + roamerRichAlb * roamerSunLin * (0.24 * roamerWrap * (0.35 + 0.65 * roamerOpen)) * roamerSunUp * roamerDirectVis;
+             + roamerGroundLin * (0.06 + 0.11 * roamerDownF) * (0.55 + 0.45 * roamerDirectVis)
+           ) + roamerRichAlb * roamerSunLin * (0.11 * roamerWrap * (0.35 + 0.65 * roamerOpen)) * roamerSunUp * roamerDirectVis;
            outgoingLight += roamerGI * uFoliageBounce;
 
            // 2) All-angle thin-leaf mesophyll transmittance (side-lit internal glow + stained-glass backlit lobe)
@@ -892,7 +896,7 @@ export async function initRoamerSky({
            float roamerOptThin = roamerLeafThin * mix(0.35, 1.18, roamerOpen);
            vec3 roamerTransCol = mix(diffuseColor.rgb, roamerRichAlb, 0.70) * uFoliageSssColor;
            outgoingLight += roamerTransCol * roamerSunLin
-             * (roamerBackBroad * 0.58 + roamerBackTight * 1.95)
+             * (roamerBackBroad * 0.26 + roamerBackTight * 1.45)
              * uFoliageSssStrength * roamerOptThin * roamerSunUp * roamerDirectVis;
 
            // 3) Waxy adaxial (top-surface) cuticle Fresnel reflection & sun-glint leaf shimmer
@@ -1255,11 +1259,9 @@ export async function initRoamerSky({
             vec2(+0.35355, +0.00000), vec2(-0.45154, +0.41365),
             vec2(+0.06912, -0.78754), vec2(+0.56914, +0.74235)
           );
-          const vec2 pcssVogel12[12] = vec2[12](
-            vec2(+0.20412, +0.00000), vec2(-0.26070, +0.23882), vec2(+0.03990, -0.45469),
-            vec2(+0.32859, +0.42859), vec2(-0.60301, -0.10666), vec2(+0.57123, -0.36337),
-            vec2(-0.19106, +0.71075), vec2(-0.36438, -0.70159), vec2(+0.79056, +0.28871),
-            vec2(-0.82244, +0.33949), vec2(+0.39647, -0.84724), vec2(+0.29298, +0.93407)
+          const vec2 pcssVogel8[8] = vec2[8](
+            vec2(+0.25000, +0.00000), vec2(-0.31929, +0.29249), vec2(+0.04887, -0.55688), vec2(+0.40244, +0.52492),
+            vec2(-0.73853, -0.13063), vec2(+0.69961, -0.44504), vec2(-0.23400, +0.87049), vec2(-0.44627, -0.85927)
           );
           float pcssAng = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + 0.61803398875 * mod(uFrameIndex, 64.0)) * 6.2831853;
           float pcssSin = sin(pcssAng), pcssCos = cos(pcssAng);
@@ -1276,18 +1278,21 @@ export async function initRoamerSky({
               bCnt += 1.0;
             }
           }
-          // Fast early-out on open sunlit pixels (skips 11 PCF taps on ~75% of lit boardwalk/ground!)
-          if (bCnt < 0.5 && texture2DCompare(shadowMap, shadowCoord.xy, shadowCoord.z) > 0.5) {
+          // Dual early-out: skips all 8 PCF taps on open sunlit pixels AND deep solid-shadow pixels!
+          float centerVis = texture2DCompare(shadowMap, shadowCoord.xy, shadowCoord.z);
+          if (bCnt < 0.5 && centerVis > 0.5) {
             shadow = 1.0;
+          } else if (bCnt > 3.5 && centerVis < 0.5) {
+            shadow = 0.0;
           } else {
             float penumbra = (bCnt > 0.5) ? clamp((shadowCoord.z - (bSum / bCnt)) * 38.0, 0.36, 2.75) : 0.55;
             vec2 pRad = pcssBaseRad * penumbra;
             float sSum = 0.0;
-            for (int si = 0; si < 12; si++) {
-              vec2 sOff = (pcssRot * pcssVogel12[si]) * pRad;
+            for (int si = 0; si < 8; si++) {
+              vec2 sOff = (pcssRot * pcssVogel8[si]) * pRad;
               sSum += texture2DCompare(shadowMap, shadowCoord.xy + sOff, shadowCoord.z);
             }
-            shadow = sSum * (1.0 / 12.0);
+            shadow = sSum * 0.125;
           }
 `;
                     const patchedShadowChunk = baseShadowChunk.slice(0, iStart) + pcssBlock + baseShadowChunk.slice(iEnd);
@@ -2173,6 +2178,9 @@ export async function initRoamerSky({
     // Load real 2K photogrammetry PBR scans asynchronously & hot-swap onto tagged scene materials
     let octaForestSystem = null;
     let gaussianSplatSystem = null;
+    let sdfBoulderSystem = null;
+    let microPropsSystem = null;
+    let loadedPbrPack = null;
     if (ultraHDR && renderer && valleyGroup && typeof sampleValleyY === 'function') {
         gaussianSplatSystem = createStochasticGaussianSplatSystem({
             scene,
@@ -2195,10 +2203,42 @@ export async function initRoamerSky({
         if (sunDirLight) {
             gaussianSplatSystem.syncLights(sunDirLight.intensity, skyController._hemiLight?.intensity ?? 0.45);
         }
+
+        const maxAnisoInit = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        createSDFBoulderSystem({
+            parentGroup: valleyGroup,
+            sampleValleyY,
+            shoalBoulders,
+            cloudUniforms: cloudFieldUniforms,
+            valleyShadowUniforms,
+            corridorDemUniforms,
+            cloudShadowChunk,
+            sharedRiverGravelMap,
+        }).then((sys) => {
+            sdfBoulderSystem = sys;
+            if (sys && sunDirLight) sys.syncLights(sunDirLight.intensity, skyController._hemiLight?.intensity ?? 0.45);
+            if (sys && loadedPbrPack) sys.setPBRPack(loadedPbrPack);
+            pendingShadowRefresh = true;
+        }).catch((err) => console.warn('[UltraSDF] SDF boulders skipped:', err));
+
+        createMicroPropsAndDecals({
+            parentGroup: valleyGroup,
+            sampleValleyY,
+            cloudUniforms: cloudFieldUniforms,
+            valleyShadowUniforms,
+            cloudShadowChunk,
+            patchMaterial,
+            maxAnisotropy: maxAnisoInit,
+        }).then((sys) => {
+            microPropsSystem = sys;
+            if (sys && sunDirLight) sys.syncLights(sunDirLight.intensity, skyController._hemiLight?.intensity ?? 0.45);
+            pendingShadowRefresh = true;
+        }).catch((err) => console.warn('[UltraProps] Micro props skipped:', err));
     }
     if (ultraHDR && renderer) {
         const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
         loadHimalayanPBRPack(maxAniso).then((pack) => {
+            loadedPbrPack = pack;
             const count = applyHimalayanPBRPack(scene, pack);
             if (pack.river_gravel?.map) {
                 sharedRiverGravelMap.value = pack.river_gravel.map;
@@ -2215,6 +2255,7 @@ export async function initRoamerSky({
                 sharedMtnPbrEnabled.value = 1.0;
             }
             if (gaussianSplatSystem) gaussianSplatSystem.setDetailPack(pack);
+            if (sdfBoulderSystem) sdfBoulderSystem.setPBRPack(pack);
             console.info(`[UltraPBR] Applied 2K scanned PBR textures to ${count} materials + Beas gravel + Kullu mountains.`);
 
             if (valleyGroup && typeof sampleValleyY === 'function') {
@@ -2237,16 +2278,34 @@ export async function initRoamerSky({
         let loadedGlbForestMeshes = null;
 
         const octaPromise = valleyGroup
-            ? createOctahedralForestSystem({
-                  parentGroup: valleyGroup,
-                  cloudUniforms: cloudFieldUniforms,
-                  valleyShadowUniforms,
-                  cloudShadowChunk,
-                  maxAnisotropy: maxAniso,
-              }).catch((err) => {
-                  console.warn('[UltraOcta] Fallback without octahedral impostors:', err);
-                  return null;
-              })
+            ? Promise.all([
+                  createOctahedralForestSystem({
+                      parentGroup: valleyGroup,
+                      cloudUniforms: cloudFieldUniforms,
+                      valleyShadowUniforms,
+                      cloudShadowChunk,
+                      maxAnisotropy: maxAniso,
+                  }).catch((err) => {
+                      console.warn('[UltraOcta] Fallback without octahedral pines:', err);
+                      return null;
+                  }),
+                  createKulluIRLForestSystem({
+                      parentGroup: valleyGroup,
+                      cloudUniforms: cloudFieldUniforms,
+                      valleyShadowUniforms,
+                      cloudShadowChunk,
+                      maxAnisotropy: maxAniso,
+                  }).catch((err) => {
+                      console.warn('[UltraIRL] Fallback without 4K broadleafs:', err);
+                      return null;
+                  }),
+              ]).then(([octa, irl]) => ({
+                  octa,
+                  irl,
+                  syncLights(s, h) { octa?.syncLights(s, h); irl?.syncLights(s, h); },
+                  setDebugMode(m) { octa?.setDebugMode(m); irl?.setDebugMode(m); },
+                  reseatOnDEM(demS, zFn) { octa?.reseatOnDEM(demS, zFn); irl?.reseatOnDEM(demS, zFn); },
+              }))
             : Promise.resolve(null);
 
         octaPromise.then((octaSys) => {
@@ -2315,6 +2374,7 @@ export async function initRoamerSky({
             hdrComposer.setDebugMode(inspectorMode);
             octaForestSystem?.setDebugMode(inspectorMode === 4 ? 1.0 : 0.0);
             gaussianSplatSystem?.setDebugMode(inspectorMode === 5 ? 1.0 : 0.0);
+            sdfBoulderSystem?.setDebugMode(inspectorMode === 5 ? 1.0 : 0.0);
             const info = INSPECTOR_MODES[inspectorMode];
             inspectorBadge.innerHTML = `<strong style="color:#6ee7ff;">[V] FLAGSHIP INSPECTOR: ${info.title}</strong>`
                 + `<div style="font-size:10.5px;color:#b8c7d8;margin-top:2px;">${info.sub}</div>`;
@@ -2372,6 +2432,12 @@ export async function initRoamerSky({
             }
             if (gaussianSplatSystem && sunDirLight) {
                 gaussianSplatSystem.syncLights(sunDirLight.intensity, skyController._hemiLight?.intensity ?? 0.45);
+            }
+            if (sdfBoulderSystem && sunDirLight) {
+                sdfBoulderSystem.syncLights(sunDirLight.intensity, skyController._hemiLight?.intensity ?? 0.45);
+            }
+            if (microPropsSystem && sunDirLight) {
+                microPropsSystem.syncLights(sunDirLight.intensity, skyController._hemiLight?.intensity ?? 0.45);
             }
 
             const sf = cloudFieldUniforms.uSunsetFactor.value;

@@ -64,7 +64,7 @@ function evalNaturalInstanceTint(kind, idx, outCol) {
 }
 
 // Splits forest into near 3D hero .glb zone (0..45m boardwalk/cottage) and far 5-species Octahedral Impostors
-function splitNear3DAndFarOcta(sourceInst, minSpacing, scaleMul = 1.0, refHeight = 13.0) {
+function splitNear3DAndFarOcta(sourceInst, minSpacing, scaleMul = 1.0, refHeight = 13.0, kind = 'broadleaf') {
     const nearMatrices = [];
     const farEntries = [];
     const keptPos = [];
@@ -103,8 +103,10 @@ function splitNear3DAndFarOcta(sourceInst, minSpacing, scaleMul = 1.0, refHeight
         const hE = hash01(i * 9.71 + 6.5);
         const hF = hash01(i * 11.43 + 0.9);
 
-        // Near corridor only for 3D .glb; 100% of far bank uses one unified 5-species octahedral forest (+10 FPS, zero clash!)
-        const inNear3D = pos.x > -34 && pos.x < 50 && pos.z > -38 && pos.z < 60;
+        // Near corridor uses 3D .glb (extra Z margin for img3 pines so close edge trees stay 3D!)
+        const inNear3D = (kind === 'cedar')
+            ? (pos.x > -34 && pos.x < 50 && pos.z > -52 && pos.z < 72)
+            : (pos.x > -34 && pos.x < 50 && pos.z > -38 && pos.z < 60);
         if (inNear3D) {
             asym.set(
                 scaleMul * (0.85 + hA * 0.33),
@@ -272,13 +274,12 @@ export async function upgradeFarForestWithGLBs(
         },
     ];
 
-    const octaBuckets = {
-        deodar_mature: [],
-        deodar_spire: [],
-        broadleaf_alder: [],
-        broadleaf_poplar: [],
-        riparian_thicket: [],
-    };
+    const octa = octaSystem?.octa || null;
+    const irl = octaSystem?.irl || null;
+    const octaMatureList = [];
+    const octaSpireList = [];
+    const irlBroadleafList = [];
+    const irlBushList = [];
 
     await Promise.all(
         jobs.map(async (job) => {
@@ -287,36 +288,68 @@ export async function upgradeFarForestWithGLBs(
                 job.source,
                 job.minSpacing,
                 job.scaleMul,
-                job.refHeight
+                job.refHeight,
+                job.kind
             );
 
-            // Route far-bank & valley trees into the 5-species 8x8 Octahedral Impostor buckets
-            if (octaSystem && farEntries.length > 0) {
+            // Opposite bank: ~75% img3 dark Deodar Pines + ~25% dark evergreen broadleafs & shoreline bushes!
+            if ((octa || irl) && farEntries.length > 0) {
+                const matureH = octa?.speciesData?.deodar_mature?.meta?.height || 14.0;
+                const spireH = octa?.speciesData?.deodar_spire?.meta?.height || 15.5;
                 for (let i = 0; i < farEntries.length; i++) {
                     const e = farEntries[i];
                     const pick = hash01(e.seed * 5.71 + 1.9);
-                    let spName = 'riparian_thicket';
-                    if (job.kind === 'cedar') {
-                        spName = pick < 0.78 ? 'deodar_mature' : 'deodar_spire';
-                    } else if (job.kind === 'broadleaf') {
-                        // 70% bushy low-foliage alder + 30% tall poplar keeps far-bank silhouette lush & cohesive
-                        spName = pick < 0.70 ? 'broadleaf_alder' : 'broadleaf_poplar';
+                    const lum = 0.56 + hash01(e.seed * 3.17 + 0.7) * 0.26;
+                    const warm = hash01(e.seed * 7.31 + 2.3);
+                    const mirror = hash01(e.seed * 9.13) < 0.5 ? -1.0 : 1.0;
+
+                    // Convert ALL cedars + 65% of broadleaf slots into img3 dark Deodar Pines!
+                    const promoteToPine = octa && (job.kind === 'cedar' || (job.kind === 'broadleaf' && pick < 0.65));
+                    if (promoteToPine) {
+                        const isMature = hash01(e.seed * 11.3 + 4.1) < 0.80;
+                        const targetH = Math.max(12.5, Math.min(22.5, e.baseHeight * (job.kind === 'cedar' ? 1.08 : 1.18)));
+                        const entry = {
+                            x: e.x,
+                            y: e.y - 0.75,
+                            z: e.z,
+                            scale: targetH / (isMature ? matureH : spireH),
+                            yaw: e.yaw,
+                            r: lum * (0.64 + warm * 0.10),
+                            g: lum * (0.78 + warm * 0.10),
+                            b: lum * (0.66 + (1.0 - warm) * 0.10),
+                        };
+                        if (isMature) octaMatureList.push(entry);
+                        else octaSpireList.push(entry);
+                    } else if (irl && job.kind === 'broadleaf') {
+                        const row = pick < 0.78 ? 0 : (pick < 0.90 ? 1 : 2);
+                        irlBroadleafList.push({
+                            x: e.x,
+                            y: e.y - 0.50,
+                            z: e.z,
+                            height: Math.max(9.5, Math.min(18.0, e.baseHeight * 1.04)),
+                            widthScale: 0.94 + warm * 0.22,
+                            row,
+                            yaw: e.yaw,
+                            mirror,
+                            r: lum * (0.88 + warm * 0.14),
+                            g: lum * (0.94 + warm * 0.04),
+                            b: lum * (0.86 - warm * 0.06),
+                        });
+                    } else if (irl) {
+                        irlBushList.push({
+                            x: e.x,
+                            y: e.y - 0.35,
+                            z: e.z,
+                            height: Math.max(2.6, Math.min(5.0, e.baseHeight * 1.10)),
+                            widthScale: 1.08 + warm * 0.35,
+                            row: 3,
+                            yaw: e.yaw,
+                            mirror,
+                            r: lum * (0.86 + warm * 0.12),
+                            g: lum * (0.92 + warm * 0.04),
+                            b: lum * (0.84 - warm * 0.06),
+                        });
                     }
-                    const spH = octaSystem.speciesData[spName]?.meta?.height || job.refHeight;
-                    evalNaturalInstanceTint(job.kind, e.seed, tmpCol);
-                    // Tuck far-bank scrub 2.5m back into the treeline off bare sand & ground all trunks firmly
-                    const xShift = (job.kind === 'shrub' && e.x < -50.0) ? -2.5 : 0.0;
-                    const ySink = job.kind === 'shrub' ? 0.25 : 0.35;
-                    octaBuckets[spName].push({
-                        x: e.x + xShift,
-                        y: e.y - ySink,
-                        z: e.z,
-                        scale: Math.max(0.55, Math.min(1.65, e.baseHeight / spH)),
-                        yaw: e.yaw,
-                        r: tmpCol.r,
-                        g: tmpCol.g,
-                        b: tmpCol.b,
-                    });
                 }
             }
 
@@ -336,7 +369,12 @@ export async function upgradeFarForestWithGLBs(
                     allMeshes.push(m);
                 }
                 for (const oldM of job.hideGroup) {
-                    if (oldM) oldM.visible = false;
+                    if (oldM) {
+                        oldM.visible = false;
+                        oldM.geometry?.dispose();
+                        if (Array.isArray(oldM.material)) oldM.material.forEach((m) => m?.dispose());
+                        else oldM.material?.dispose();
+                    }
                 }
                 swapped++;
             } catch (err) {
@@ -345,18 +383,23 @@ export async function upgradeFarForestWithGLBs(
         })
     );
 
-    if (octaSystem) {
-        let octaTotal = 0;
-        for (const [spName, list] of Object.entries(octaBuckets)) {
-            if (list.length > 0) {
-                octaSystem.addSpeciesBatch(spName, list, {
-                    name: `OctaValley_${spName}`,
-                    skipReflection: spName === 'riparian_thicket',
-                });
-                octaTotal += list.length;
-            }
-        }
-        console.info(`[UltraOcta] Instanced ${octaTotal} far-bank trees across 5 octahedral species (${octaTotal * 2} tris total).`);
+    let total = 0;
+    if (octa && octaMatureList.length > 0) {
+        octa.addSpeciesBatch('deodar_mature', octaMatureList, { name: 'OctaValley_deodar_mature' });
+        total += octaMatureList.length;
+    }
+    if (octa && octaSpireList.length > 0) {
+        octa.addSpeciesBatch('deodar_spire', octaSpireList, { name: 'OctaValley_deodar_spire' });
+        total += octaSpireList.length;
+    }
+    if (irl && (irlBroadleafList.length > 0 || irlBushList.length > 0)) {
+        irl.addTreeBatch('river_broadleaf_4k', [...irlBroadleafList, ...irlBushList], {
+            name: 'IRLValley_DarkBroadleafAndBushes',
+        });
+        total += irlBroadleafList.length + irlBushList.length;
+    }
+    if (total > 0) {
+        console.info(`[UltraForest] Opposite bank active: ${octaMatureList.length + octaSpireList.length} dark Deodar Pines + ${irlBroadleafList.length + irlBushList.length} dark 4K broadleafs/bushes.`);
     }
 
     return { swapped, meshes: allMeshes };

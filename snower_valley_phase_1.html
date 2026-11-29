@@ -2185,7 +2185,11 @@
       antialias: true,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); // Intel iGPU sweet spot
+    const calcOptimalDPR = () => {
+      const pxCap = Math.sqrt(2073600 / Math.max(1, window.innerWidth * window.innerHeight));
+      return Math.max(0.75, Math.min(window.devicePixelRatio || 1, 1.5, pxCap));
+    };
+    renderer.setPixelRatio(calcOptimalDPR());
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -2639,7 +2643,7 @@
         }
       }
 
-      const mtnData = erodeHeightGrid(heights, cols, rows, cellX, cellZ, 28000, 1, 4, 91823);
+      const mtnData = erodeHeightGrid(heights, cols, rows, cellX, cellZ, 0, 1, 4, 91823); // Replaced by offline eroded_v3 GLBs
       for (let i = 0; i < pos.count; i++) pos.setY(i, heights[i]);
       geo.setAttribute('aMtnData', new THREE.BufferAttribute(mtnData, 3));
       geo.computeVertexNormals();
@@ -2693,7 +2697,7 @@
         }
       }
 
-      const eMtnData = erodeHeightGrid(eHeights, eCols, eRows, eCellX, eCellZ, 18000, 4, 1, 67321);
+      const eMtnData = erodeHeightGrid(eHeights, eCols, eRows, eCellX, eCellZ, 0, 4, 1, 67321);
       for (let i = 0; i < ePos.count; i++) ePos.setY(i, eHeights[i]);
       eGeo.setAttribute('aMtnData', new THREE.BufferAttribute(eMtnData, 3));
       eGeo.computeVertexNormals();
@@ -2743,7 +2747,7 @@
         }
       }
 
-      const bMtnData = erodeHeightGrid(bHeights, bCols, bRows, (bxMax - bxMin) / bSegX, (bzMax - bzMin) / bSegZ, 12000, 1, 3, 44917);
+      const bMtnData = erodeHeightGrid(bHeights, bCols, bRows, (bxMax - bxMin) / bSegX, (bzMax - bzMin) / bSegZ, 0, 1, 3, 44917);
       for (let i = 0; i < bPos.count; i++) bPos.setY(i, bHeights[i]);
       bGeo.setAttribute('aMtnData', new THREE.BufferAttribute(bMtnData, 3));
       bGeo.computeVertexNormals();
@@ -2996,7 +3000,9 @@
 
       inst.instanceMatrix.needsUpdate = true;
       inst.instanceColor.needsUpdate = true;
-      valleyGroup.add(inst);
+      // Retired: 3D SDF-Brick Raymarched Boulders replace the 440 glossy legacy egg spheres 1:1 (boulderPositionsForFoam preserved for wakes!)
+      bGeo.dispose();
+      bMat.dispose();
     }
     buildRiverBoulders();
 
@@ -3567,6 +3573,8 @@
       cdCrowns.instanceMatrix.needsUpdate = true;
       cdCrowns.instanceColor.needsUpdate = true;
       valleyGroup.add(blScrub, blTrunks, blCrowns, cdTrunks, cdCrowns);
+      // Skip building legacy hidden 1,150 mtnPines (4-shell volumetric canopy + skyline impostors handle mountain slopes)
+      return { blScrub, blTrunks, blCrowns, cdTrunks, cdCrowns };
 
       // -----------------------------------------------------------------------
       // 5) DISTANT MOUNTAIN SLOPE & RIDGELINE PINE SCATTER (1,150 true-scale conifers on West & East folds, 1 Draw Call!)
@@ -3691,6 +3699,7 @@
       const plankInst = new THREE.InstancedMesh(plankGeo, plankMat, plankCount);
       plankInst.castShadow = true;
       plankInst.receiveShadow = true;
+      plankInst.userData.skipReflection = true;
 
       const dummy = new THREE.Object3D();
       const col = new THREE.Color();
@@ -3896,6 +3905,7 @@
       const leafCount = 190;
       const leafInst = new THREE.InstancedMesh(leafShape, leafMat, leafCount);
       leafInst.receiveShadow = true;
+      leafInst.userData.skipReflection = true;
       const leafPalette = [0xd6b852, 0xc7983e, 0xe3cf7b, 0xa87638, 0xb88f44];
 
       for (let i = 0; i < leafCount; i++) {
@@ -3963,6 +3973,7 @@
       }
       const postCapsMesh = new THREE.Mesh(mergeGeometriesSimple(postCapGeos), lanternMetalMat);
       postCapsMesh.castShadow = true;
+      postCapsMesh.userData.skipReflection = true;
       boardwalkGroup.add(postCapsMesh);
 
       // Trailhead signpost at north boardwalk transition (Z = 23.6m, right/uphill edge facing walkers)
@@ -4206,6 +4217,7 @@
       const stoneInst = new THREE.InstancedMesh(stoneGeo, stoneMat, totalProtruding);
       stoneInst.castShadow = true;
       stoneInst.receiveShadow = true;
+      stoneInst.userData.skipReflection = true;
 
       const dummy = new THREE.Object3D();
       const col = new THREE.Color();
@@ -5430,6 +5442,7 @@
       valleyGroup,
       forestRefs,
       mountainMeshes,
+      shoalBoulders: boulderPositionsForFoam,
     })
       .then((sky) => {
         roamerSky = sky;
