@@ -42,6 +42,7 @@ uniform sampler2D uSkyHalfTex;
 uniform float uUseSkyHalf;
 uniform vec2 uInvHalfRes;
 uniform vec2 uCamNearFar;
+uniform vec2 uDepthLin;
 uniform vec2 uFroxelNearFar;
 uniform vec2 uFroxelLogParams; // (log2(zNear), 31.0 / log2(zFar / zNear))
 uniform vec4 uUnproj;          // (aspect * tanHalfFov, tanHalfFov, near * far, far - near)
@@ -58,9 +59,7 @@ float temporalIGN(vec2 p, float frameIdx) {
 }
 
 float linearizeDepth(float d) {
-  float n = uCamNearFar.x;
-  float f = uCamNearFar.y;
-  return (n * f) / max(f - d * (f - n), 1e-4);
+  return 1.0 / max(d * uDepthLin.x + uDepthLin.y, 1e-7);
 }
 
 vec4 sampleFroxelTile(vec2 uv, float slice) {
@@ -275,8 +274,6 @@ void main() {
     dOff[2] = vec2(-uInvRes.x,  uInvRes.y); dOff[3] = vec2(uInvRes.x,  uInvRes.y);
     for (int k = 0; k < 4; k++) {
       vec2 sUv = clamp(vUv + dOff[k], vec2(0.001), vec2(0.999));
-      float d = texture2D(uDepthTex, sUv).r;
-      if (d < bestD) { bestD = d; bestUv = sUv; }
       vec3 sY = rgbToYCoCg(compressHDR(texture2D(uCurrentTex, sUv).rgb));
       m1 += sY;
       m2 += sY * sY;
@@ -405,6 +402,7 @@ uniform sampler2D uMipTex;
 uniform sampler2D uPrevExpTex;
 uniform sampler2D uDepthTex;
 uniform vec2 uCamNearFar;
+uniform vec2 uDepthLin;
 uniform float uDt;
 uniform float uFirstFrame;
 uniform float uNightFactor;
@@ -412,9 +410,7 @@ uniform float uSunsetFactor;
 varying vec2 vUv;
 
 float linearizeDepth(float d) {
-  float n = uCamNearFar.x;
-  float f = uCamNearFar.y;
-  return (n * f) / max(f - d * (f - n), 1e-4);
+  return 1.0 / max(d * uDepthLin.x + uDepthLin.y, 1e-7);
 }
 
 void main() {
@@ -469,6 +465,7 @@ uniform sampler2D uGiTex;
 uniform sampler2D uExposureTex;
 uniform vec2 uInvRes;
 uniform vec2 uCamNearFar;
+uniform vec2 uDepthLin;
 uniform float uBloomStrength;
 uniform float uExposureBias;
 uniform float uVignette;
@@ -517,9 +514,7 @@ float ign(vec2 p) {
 }
 
 float linearizeDepth(float d) {
-  float n = uCamNearFar.x;
-  float f = uCamNearFar.y;
-  return (n * f) / max(f - d * (f - n), 1e-4);
+  return 1.0 / max(d * uDepthLin.x + uDepthLin.y, 1e-7);
 }
 
 float computeCoC(float zPx, float focusDist) {
@@ -750,6 +745,7 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
   const prevVP = new THREE.Matrix4();
   const reprojMat = new THREE.Matrix4();
   const sunDirView = new THREE.Vector3(0, 1, 0);
+  const depthLinUni = { value: new THREE.Vector2((1 / 3200.0) - (1 / 0.1), 1 / 0.1) };
 
   const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const quadGeo = new THREE.PlaneGeometry(2, 2);
@@ -785,6 +781,7 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       uUseSkyHalf: { value: 0.0 },
       uInvHalfRes: { value: new THREE.Vector2(2 / w, 2 / h) },
       uCamNearFar: { value: new THREE.Vector2(0.1, 3200.0) },
+      uDepthLin: depthLinUni,
       uFroxelNearFar: { value: new THREE.Vector2(2.0, 1650.0) },
       uFroxelLogParams: { value: new THREE.Vector2(Math.log2(2.0), 31.0 / Math.log2(1650.0 / 2.0)) },
       uUnproj: { value: new THREE.Vector4(1.0, 0.6, 320.0, 3199.9) },
@@ -858,6 +855,7 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       uPrevExpTex: { value: expRTs[0].texture },
       uDepthTex: { value: sceneRT.depthTexture },
       uCamNearFar: { value: new THREE.Vector2(0.1, 3200.0) },
+      uDepthLin: depthLinUni,
       uDt: { value: 0.016 },
       uFirstFrame: { value: 1.0 },
       uNightFactor: { value: 0.0 },
@@ -879,6 +877,7 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       uExposureTex: { value: expRTs[1].texture },
       uInvRes: { value: new THREE.Vector2(1 / w, 1 / h) },
       uCamNearFar: { value: new THREE.Vector2(0.1, 3200.0) },
+      uDepthLin: depthLinUni,
       uBloomStrength: { value: 0.14 },
       uExposureBias: { value: 1.0 },
       uVignette: { value: 0.11 },
@@ -950,6 +949,8 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       const prevTM = renderer.toneMapping;
       const prevAutoClear = renderer.autoClear;
       renderer.toneMapping = THREE.NoToneMapping;
+      const invNear = 1.0 / camera.near;
+      depthLinUni.value.set((1.0 / camera.far) - invNear, invNear);
 
       // Capture clean unjittered matrices before applying Halton sub-pixel jitter
       camera.updateMatrixWorld();
@@ -1044,11 +1045,11 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       // Restore unjittered camera projection immediately
       camera.projectionMatrix.copy(savedProj);
 
-      // 5A. Fused 0.5x GTAO Contact Shadows + 1-Bounce Colored SSGI (reads previous TAA HDR for zero feedback!)
+      // 5A. Fused 0.5x GTAO Contact Shadows + Zero-Lag 1-Bounce Colored SSGI (reads current sceneRT directly!)
       const taaRead = taaRTs[taaPing];
       const taaWrite = taaRTs[1 - taaPing];
       if (gtaoSSGI) {
-        gtaoSSGI.render(camera, sceneRT.depthTexture, taaResetNeeded ? sceneRT.texture : taaRead.texture, frameIndex);
+        gtaoSSGI.render(camera, sceneRT.depthTexture, sceneRT.texture, frameIndex);
         froxelCompMat.uniforms.uGiTex.value = gtaoSSGI.texture;
         froxelCompMat.uniforms.uGiEnabled.value = 1.0;
       } else {

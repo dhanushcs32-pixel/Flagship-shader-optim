@@ -13,8 +13,7 @@ precision highp float;
 
 uniform sampler2D uDepthTex;
 uniform sampler2D uPrevColorTex;
-uniform vec4 uUnproj;     // (aspect * tanHalfFov, tanHalfFov, near * far, far - near)
-uniform float uCamFar;
+uniform vec4 uUnproj;     // (aspect * tanHalfFov, tanHalfFov, 1/far - 1/near, 1/near)
 uniform vec2 uInvFullRes;
 uniform float uFrameIndex;
 varying vec2 vUv;
@@ -27,7 +26,7 @@ float temporalIGN(vec2 p, float frameIdx) {
 }
 
 vec3 reconstructViewPos(vec2 uv, float rawD) {
-  float viewZ = uUnproj.z / max(uCamFar - rawD * uUnproj.w, 1e-4);
+  float viewZ = 1.0 / max(rawD * uUnproj.z + uUnproj.w, 1e-7);
   return vec3((uv * 2.0 - 1.0) * uUnproj.xy * viewZ, -viewZ);
 }
 
@@ -277,8 +276,7 @@ export function createGTAOSSGISystem(renderer, width, height, pixelRatio = 1) {
   const sharedUniforms = {
     uDepthTex: { value: null },
     uPrevColorTex: { value: null },
-    uUnproj: { value: new THREE.Vector4(1.0, 0.6, 320.0, 3199.9) },
-    uCamFar: { value: 3200.0 },
+    uUnproj: { value: new THREE.Vector4(1.0, 0.6, (1 / 3200.0) - (1 / 0.1), 1 / 0.1) },
     uInvFullRes: { value: new THREE.Vector2(1 / fullW, 1 / fullH) },
     uFrameIndex: { value: 0.0 },
   };
@@ -331,15 +329,15 @@ export function createGTAOSSGISystem(renderer, width, height, pixelRatio = 1) {
     },
     render(camera, depthTex, prevColorTex, frameIndex = 0) {
       const tanHalfFov = Math.tan((camera.fov * Math.PI) / 360);
+      const invNear = 1.0 / camera.near;
       sharedUniforms.uDepthTex.value = depthTex;
       sharedUniforms.uPrevColorTex.value = prevColorTex;
       sharedUniforms.uUnproj.value.set(
         tanHalfFov * camera.aspect,
         tanHalfFov,
-        camera.near * camera.far,
-        camera.far - camera.near
+        (1.0 / camera.far) - invNear,
+        invNear
       );
-      sharedUniforms.uCamFar.value = camera.far;
       sharedUniforms.uFrameIndex.value = frameIndex;
 
       const prevRT = renderer.getRenderTarget();
