@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="Snower Valley — 3D WebGL Showcase" width="100%"/>
+<img src="docs/banner.svg" alt="Himachal Real-Time — 3D WebGL Showcase" width="100%"/>
 
 <br/>
 
-# Snower Valley — 3D WebGL Showcase
+# Himachal Real-Time — 3D WebGL Showcase
 
 **A real-time, walkable Himalayan valley in your browser, plus an AI-assisted shader optimization toolkit that only keeps changes that look identical and run faster.**
 
@@ -51,7 +51,7 @@
 
 ## What is this?
 
-**Snower Valley** is an interactive 3D environment inspired by the Snower Valley stretch of the **Beas River in Kullu, Himachal Pradesh**. It runs entirely in the browser on **Three.js 0.170.0**, **WebGL 2** and **GLSL ES 3.00**.
+**Himachal Real-Time** is an interactive 3D environment inspired by the Himachal Real-Time stretch of the **Beas River in Kullu, Himachal Pradesh**. It runs entirely in the browser on **Three.js 0.170.0**, **WebGL 2** and **GLSL ES 3.00**.
 
 You can walk a 70-metre wooden boardwalk past Himachali-style cottages, autumn poplars and river-stone walls, watch the light move from midday to golden sunset to night, and look closely at a custom river shader with depth-aware water, ripples, wakes and reflections.
 
@@ -198,7 +198,7 @@ npx serve .
 
 ### Step 3 — Open the scene
 
-Go to **<http://localhost:8080/snower_valley_phase_1.html>** (if you used `npx serve`, use the port it prints).
+Go to **<http://localhost:8080/himachal_realtime.html>** (if you used `npx serve`, use the port it prints).
 
 ### Step 4 — Explore
 
@@ -459,7 +459,7 @@ A heavy real-time 3D scene is the perfect case for runtime flags. Every GPU is d
 
 ### Planned integration
 
-| Flagsmith feature | Planned use in Snower Valley |
+| Flagsmith feature | Planned use in Himachal Real-Time |
 |---|---|
 | **Feature flags** | Gate expensive effects (froxel fog, GTAO/SSGI, Gaussian splats, lens DoF) so they can be switched off remotely if they cause trouble. |
 | **Remote config** | Serve live values such as `shader_variant` (`control` / `c` / `llm_1`), `render_scale`, and the dynamic-resolution target. |
@@ -495,7 +495,7 @@ const shaderVariant = flagsmith.getValue('shader_variant') ?? 'control';
 | Technology | Role |
 |---|---|
 | ![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-F7DF1E?logo=javascript&logoColor=black) | Scene systems, engine modules, shader integration |
-| ![HTML5](https://img.shields.io/badge/HTML5-Entry%20page-E34F26?logo=html5&logoColor=white) | `snower_valley_phase_1.html`, the main page and UI |
+| ![HTML5](https://img.shields.io/badge/HTML5-Entry%20page-E34F26?logo=html5&logoColor=white) | `himachal_realtime.html`, the main page and UI |
 | ![CSS3](https://img.shields.io/badge/CSS3-HUD%20and%20panels-1572B6?logo=css3&logoColor=white) | On-screen controls, camera buttons, captions |
 | ![GLSL](https://img.shields.io/badge/GLSL-ES%203.00-5586A4?logo=opengl&logoColor=white) | Sky, cloud, shadow and river shaders |
 | ![WebGL](https://img.shields.io/badge/WebGL-2-990000?logo=webgl&logoColor=white) | Browser graphics API |
@@ -511,9 +511,9 @@ const shaderVariant = flagsmith.getValue('shader_variant') ?? 'control';
 
 ```text
 .
-├── snower_valley_phase_1.html     # Main scene page (serve over HTTP)
+├── himachal_realtime.html     # Main scene page (serve over HTTP)
 ├── roamer_sky_bridge.js           # Sky / cloud integration bridge
-├── snower_valley_part2.txt        # Additional scene source (kept as a text fragment)
+├── himachal_realtime_part2.txt        # Additional scene source (kept as a text fragment)
 ├── docs/                          # README banner and gallery images
 ├── src/
 │   ├── engine/                    # Cloud uniforms, noise baking, sky spectrum
@@ -559,6 +559,6 @@ No license file is currently included in this repository. Until one is added, do
 
 **Made for the Himalayas and WebGL.**
 
-<sub>Snower Valley · Beas River · Kullu, Himachal Pradesh</sub>
+<sub>Himachal Real-Time · Beas River · Kullu, Himachal Pradesh</sub>
 
 </div>

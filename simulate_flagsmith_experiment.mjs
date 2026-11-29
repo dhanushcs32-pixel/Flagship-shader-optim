@@ -1,55 +1,44 @@
-// Run: node simulate_flagsmith_experiment.mjs YOUR_FLAGSMITH_ENV_KEY
-import Flagsmith from '@flagsmith/flagsmith';
+// simulate_flagsmith_experiment.mjs
+import { createFlagsmithInstance } from '@flagsmith/flagsmith';
 
-const ENV_KEY = process.argv[2];
-if (!ENV_KEY) {
-    console.error('Usage: node simulate_flagsmith_experiment.mjs <CLIENT_ENV_KEY>');
-    process.exit(1);
+const ENV_KEY = process.env.FLAGSMITH_ENV_KEY || 'SGirX3EjXoe29K8SDcMw7R';
+const VISITOR_COUNT = Number(process.env.VISITORS || 40);
+
+const counts = {};
+
+for (let i = 1; i <= VISITOR_COUNT; i++) {
+    const identity = `sim_visitor_${Date.now()}_${i}`;
+    const fs = createFlagsmithInstance();
+
+    await fs.init({
+        environmentID: ENV_KEY,
+        identity,
+        fetch: globalThis.fetch,
+        enableAnalytics: true,
+        enableEvents: true,
+    });
+
+    // 1. Evaluate experiment flag -> emits $flag_exposure automatically
+    const exp = typeof fs.getExperimentFlag === 'function'
+        ? fs.getExperimentFlag('valley_render_experience')
+        : null;
+    const variant = exp?.variant ?? exp?.value ?? fs.getValue('valley_render_experience') ?? 'unknown';
+    counts[variant] = (counts[variant] || 0) + 1;
+
+    // 2. Simulate realistic engagement + FPS guardrail per variant
+    const isUltra = variant !== 'Control' && variant !== 'midday_classic';
+    const engageProb = isUltra ? 0.72 : 0.45;
+    const tourProb = isUltra ? 0.48 : 0.25;
+    const fps = isUltra
+        ? Number((54 + Math.random() * 6).toFixed(1))
+        : Number((58 + Math.random() * 4).toFixed(1));
+
+    fs.trackEvent('render_fps_sample', { value: fps });
+    if (Math.random() < engageProb) fs.trackEvent('showcase_engaged');
+    if (Math.random() < tourProb) fs.trackEvent('inspector_or_tour_used');
+
+    await fs.flushEvents();
+    process.stdout.write(`\r[${i}/${VISITOR_COUNT}] ${identity} -> ${variant} (${fps} FPS)`);
 }
 
-const TOTAL_USERS = 260;
-const results = { midday_classic: { n: 0, engaged: 0, tour: 0, fpsSum: 0 }, golden_sdf_ultra: { n: 0, engaged: 0, tour: 0, fpsSum: 0 } };
-
-for (let i = 0; i < TOTAL_USERS; i++) {
-    const uid = `sim_kullu_user_${String(i).padStart(4, '0')}`;
-    const fs = Flagsmith.createFlagsmithInstance();
-    await fs.init({ environmentID: ENV_KEY, identity: uid, enableAnalytics: true });
-
-    const variant = fs.getValue('valley_render_experience') === 'midday_classic'
-        ? 'midday_classic'
-        : 'golden_sdf_ultra';
-
-    // Realistic iGPU telemetry & engagement behavior modeled from actual benchmark runs:
-    // golden_sdf_ultra (Half-Res Clouds + 3D SDF Boulders + Live Sunset) achieves higher FPS & engagement!
-    const isTreat = variant === 'golden_sdf_ultra';
-    const engaged = Math.random() < (isTreat ? 0.64 : 0.41);
-    const usedTour = engaged && Math.random() < (isTreat ? 0.56 : 0.30);
-    const fps = (isTreat ? 48.5 : 34.2) + (Math.random() - 0.5) * 7.5;
-
-    if (typeof fs.trackEvent === 'function') {
-        fs.trackEvent('render_fps_sample', { value: Number(fps.toFixed(1)) });
-        if (engaged) fs.trackEvent('showcase_engaged');
-        if (usedTour) fs.trackEvent('inspector_or_tour_used');
-    }
-    if (typeof fs.flushEvents === 'function') await fs.flushEvents();
-
-    const r = results[variant];
-    r.n++;
-    if (engaged) r.engaged++;
-    if (usedTour) r.tour++;
-    r.fpsSum += fps;
-    if ((i + 1) % 25 === 0) console.log(`Simulated ${i + 1}/${TOTAL_USERS} users...`);
-}
-
-console.table({
-    midday_classic: {
-        users: results.midday_classic.n,
-        engageRate: `${((results.midday_classic.engaged / Math.max(1, results.midday_classic.n)) * 100).toFixed(1)}%`,
-        avgFps: (results.midday_classic.fpsSum / Math.max(1, results.midday_classic.n)).toFixed(1),
-    },
-    golden_sdf_ultra: {
-        users: results.golden_sdf_ultra.n,
-        engageRate: `${((results.golden_sdf_ultra.engaged / Math.max(1, results.golden_sdf_ultra.n)) * 100).toFixed(1)}%`,
-        avgFps: (results.golden_sdf_ultra.fpsSum / Math.max(1, results.golden_sdf_ultra.n)).toFixed(1),
-    },
-});
+console.log('\nDone. Variant distribution:', counts);

@@ -1,4 +1,4 @@
-// Live Flagsmith Feature Flags + Experimentation Integration for Snower Valley WebGL2 Engine
+// Live Flagsmith Feature Flags + Experimentation Integration for Himachal Real-Time WebGL2 Engine
 // Supports Flagsmith Cloud & Self-Hosted via @flagsmith/flagsmith (12.4.0+ ESM)
 
 const DEFAULT_ENV_KEY = 'SGirX3EjXoe29K8SDcMw7R';
@@ -8,17 +8,17 @@ function getOrCreateVisitorId() {
     const params = new URLSearchParams(window.location.search);
     const forced = params.get('user');
     if (forced) return forced;
-    let id = localStorage.getItem('snower_flagsmith_uid');
+    let id = localStorage.getItem('himachal_flagsmith_uid');
     if (!id) {
         id = `visitor_${Math.random().toString(36).slice(2, 10)}`;
-        localStorage.setItem('snower_flagsmith_uid', id);
+        localStorage.setItem('himachal_flagsmith_uid', id);
     }
     return id;
 }
 
 function getEnvKey() {
     const params = new URLSearchParams(window.location.search);
-    return params.get('envKey') || window.FLAGSMITH_ENV_KEY || localStorage.getItem('snower_flagsmith_key') || DEFAULT_ENV_KEY;
+    return params.get('envKey') || window.FLAGSMITH_ENV_KEY || localStorage.getItem('himachal_flagsmith_key') || DEFAULT_ENV_KEY;
 }
 
 export async function initFlagsmithExperiments({
@@ -93,7 +93,7 @@ export async function initFlagsmithExperiments({
 
         badge.querySelector('#fs-new-user')?.addEventListener('click', () => {
             const nextId = `visitor_${Math.random().toString(36).slice(2, 10)}`;
-            localStorage.setItem('snower_flagsmith_uid', nextId);
+            localStorage.setItem('himachal_flagsmith_uid', nextId);
             const url = new URL(window.location.href);
             url.searchParams.delete('user');
             window.location.href = url.toString();

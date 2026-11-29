@@ -3,7 +3,7 @@ import { generateCloudBase3DR8 } from '../engine/cloud_noise_baker.js';
 
 /**
  * Generates a high-resolution 128^3 R8 3D Perlin-Worley cloud base volume (2 MB VRAM)
- * for Snower Valley's temporally accumulated cinematic clouds.
+ * for Himachal Real-Time's temporally accumulated cinematic clouds.
  */
 export function createUltraCloudBase3DTexture(size = 128) {
     const data = generateCloudBase3DR8(size);

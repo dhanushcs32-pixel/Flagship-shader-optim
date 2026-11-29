@@ -35,7 +35,7 @@ const LOOK_POINTS = [
 ];
 
 const CAPTIONS = [
-    { t0: 0.00, t1: 0.22, tag: 'ACT I · CORRIDOR REALITY', title: 'Snower Valley — Beas River', desc: '2K Relief-Mapped Dry-Stone Masonry · Ray-Box Parallax Cottage Interiors · Dynamic Wind' },
+    { t0: 0.00, t1: 0.22, tag: 'ACT I · CORRIDOR REALITY', title: 'Himachal Real-Time — Beas River', desc: '2K Relief-Mapped Dry-Stone Masonry · Ray-Box Parallax Cottage Interiors · Dynamic Wind' },
     { t0: 0.22, t1: 0.44, tag: 'ACT II · ZERO-POLYGON ROCKS', title: '3D SDF-Brick Raymarched Boulders', desc: '12-Tri Boxes · 64³ Local-Space Lipschitz Trace · Infinite Zoom · Exact gl_FragDepth & PCSS Shadows' },
     { t0: 0.44, t1: 0.72, tag: 'ACT III · LIVE VOLUMETRIC RELIGHTING', title: 'V-Notch Golden Sunset', desc: 'Half-Res Depth-Culled 128³ Volumetric Clouds · 32³ Hillaire Valley Froxels · Oblique River Reflections' },
     { t0: 0.72, t1: 1.00, tag: 'ACT IV · iGPU ENGINE ARCHITECTURE', title: '3-Cascade Radiance Cascades GI + AgX HDR', desc: '5,000+ Forest Impostors · 28mm Lens Optics · Running Real-Time on Integrated Graphics' },
