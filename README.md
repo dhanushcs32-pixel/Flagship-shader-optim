@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="Himachal Real-Time — 3D WebGL Showcase" width="100%"/>
+<img src="docs/himachal_real_time.svg" alt="Himachal Real-Time — 3D WebGL Showcase" width="100%"/>
 
 <br/>
 
