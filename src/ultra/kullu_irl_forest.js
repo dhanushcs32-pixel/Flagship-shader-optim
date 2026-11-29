@@ -27,6 +27,7 @@ const FALLBACK_META = {
 function buildIRLTreeVert(cloudShadowChunk) {
     return /* glsl */ `
 precision highp float;
+#undef texture2D
 #define texture2D(s, uv) textureLod(s, uv, 0.0)
 
 in vec4 aInstPosScale; // xyz = ground base pos, w = world height H (m)
