@@ -10,14 +10,15 @@ import { createUltraCloudBase3DTexture } from './src/ultra/clouds_ultra.js';
 import { createGTAOSSGISystem } from './src/ultra/gtao_ssgi.js?v=opt2';
 import { createValleyLife } from './src/ultra/valley_life.js';
 import { loadHimalayanPBRPack, applyHimalayanPBRPack } from './src/ultra/pbr_textures.js?v=opt1';
-import { upgradeFarForestWithGLBs } from './src/ultra/glb_forest.js?v=opt8';
-import { upgradeMountainsWithGLBs, reseatForestMeshesOnDEM, isOnMountainZone } from './src/ultra/glb_mountains.js?v=opt7';
+import { upgradeFarForestWithGLBs } from './src/ultra/glb_forest.js?v=flag1';
+import { upgradeMountainsWithGLBs, reseatForestMeshesOnDEM, isOnMountainZone } from './src/ultra/glb_mountains.js?v=flag1';
 import { createOctahedralForestSystem } from './src/ultra/octahedral_forest.js?v=opt5';
 import { createKulluIRLForestSystem } from './src/ultra/kullu_irl_forest.js?v=irl6';
-import { buildForegroundReality } from './src/ultra/foreground_reality.js?v=opt8';
+import { buildForegroundReality } from './src/ultra/foreground_reality.js?v=flag1';
 import { createStochasticGaussianSplatSystem } from './src/ultra/gaussian_splats.js?v=sdf1';
 import { createSDFBoulderSystem } from './src/ultra/sdf_boulders.js?v=opt8';
-import { createMicroPropsAndDecals } from './src/ultra/micro_props_decals.js?v=opt6';
+import { createMicroPropsAndDecals } from './src/ultra/micro_props_decals.js?v=flag1';
+import { createFlagshipShowcase } from './src/ultra/flagship_showcase.js?v=flag1';
 
 const VERT_SRC = `
 out vec3 vRayDir;
@@ -642,7 +643,7 @@ export async function initRoamerSky({
             mat.envMapIntensity = 0.55;
         }
         mat.customProgramCacheKey = () => (
-            `roamer-cs-v31-${ultraHDR ? 'hdr' : 'ldr'}-${foliage ? 'f' : ''}${aerial ? 'a' : ''}${wetShore ? 'w' : ''}${mountain ? 'm' : ''}${heroBark ? 'b' : ''}${canopy ? 'c' : ''}${groundBlend ? 'g' : ''}${interior ? 'i' : ''}${relief ? 'r' : ''}`
+            `roamer-cs-v32-${ultraHDR ? 'hdr' : 'ldr'}-${foliage ? 'f' : ''}${aerial ? 'a' : ''}${wetShore ? 'w' : ''}${mountain ? 'm' : ''}${heroBark ? 'b' : ''}${canopy ? 'c' : ''}${groundBlend ? 'g' : ''}${interior ? 'i' : ''}${relief ? 'r' : ''}`
         );
         mat.onBeforeCompile = (shader) => {
             Object.assign(shader.uniforms, cloudFieldUniforms);
@@ -954,7 +955,8 @@ export async function initRoamerSky({
              float gNoise = gMacroN.a * 1.4;
              // Extend cool rocky gravel cleanly from meandering near trail edge -> under river -> across entire far bank!
              float nearShingle = 1.0 - smoothstep(trailEdgeG - 4.4, trailEdgeG - 1.2, vRoamerWorldPos.x + (gNoise - 0.7) * 1.5);
-             float farShingleBar = 1.0 - smoothstep(wRc - wRw - 22.0, wRc - wRw - 32.0, vRoamerWorldPos.x - gNoise);
+             // Valid ascending GLSL smoothstep(e0 < e1) prevents ANGLE undefined behavior across the far bank!
+             float farShingleBar = smoothstep(wRc - wRw - 32.0, wRc - wRw - 22.0, vRoamerWorldPos.x - gNoise);
              wGravelMask = clamp(nearShingle * farShingleBar, 0.0, 1.0);
              if (wGravelMask > 0.01) {
                // Domain-warped non-periodic shingle sampling using cached noise texture (replaces 6x Simplex2D!)
@@ -977,8 +979,9 @@ export async function initRoamerSky({
                gravelCol = mix(gravelCol, vec3(0.115, 0.112, 0.104) * (0.84 + 0.32 * gCol1.r), dampBraid * 0.45);
                gravelCol *= (0.76 + 0.40 * gMacroN.a);
                // Realistic dark wet charcoal-slate cobbles under the Beas River (kills bright tan underwater sand bug!)
-               float submergeDark = mix(1.0, 0.36, smoothstep(0.15, -0.45, vRoamerWorldPos.y));
-               vec3 unlitGravel = gravelCol * submergeDark * mix(vec3(1.0), vec3(0.84, 0.92, 0.96), smoothstep(0.10, -0.40, vRoamerWorldPos.y));
+               float submergeT = 1.0 - smoothstep(-0.45, 0.15, vRoamerWorldPos.y);
+               float submergeDark = mix(1.0, 0.34, submergeT);
+               vec3 unlitGravel = gravelCol * submergeDark * mix(vec3(1.0), vec3(0.82, 0.92, 0.96), submergeT);
                diffuseColor.rgb = mix(diffuseColor.rgb, unlitGravel, wGravelMask * 0.94);
                vec2 gnA = texture2D(uRiverGravelNorm, gUv1).rg * 2.0 - 1.0;
                vec2 gnB = texture2D(uRiverGravelNorm, gUv2).rg * 2.0 - 1.0;
@@ -2323,7 +2326,7 @@ export async function initRoamerSky({
                 octaForestSystem.syncLights(sunDirLight.intensity, skyController._hemiLight?.intensity ?? 0.45);
             }
             if (valleyGroup && forestRefs) {
-                upgradeFarForestWithGLBs(valleyGroup, forestRefs, patchMaterial, maxAniso, octaForestSystem).then(({ swapped, meshes }) => {
+                upgradeFarForestWithGLBs(valleyGroup, forestRefs, patchMaterial, maxAniso, octaForestSystem, sampleValleyY).then(({ swapped, meshes }) => {
                     loadedGlbForestMeshes = meshes;
                     if (loadedDemSampler) {
                         reseatForestMeshesOnDEM(loadedGlbForestMeshes, loadedDemSampler);
@@ -2362,7 +2365,7 @@ export async function initRoamerSky({
         { title: 'RADIANCE CASCADES GI (3-CASCADE)', sub: '1/8 → 1/4 → 1/2 Hierarchical Screen-Space Radiance Merge' },
         { title: '24-BIT DEPTH + CONTACT OCCLUSION', sub: 'Log Hardware Depth + Crevice AO + Relief/SSCS Geometry' },
         { title: 'OCTAHEDRAL IMPOSTOR QUAD X-RAY', sub: '2-Tri Quads + Live 3-Angle Barycentric Blend (4.52M → 300k Tris)' },
-        { title: 'PROXIMITY SPHERE 2DGS / 3DGS X-RAY', sub: 'Dynamic Spherical Surfel LOD + Textured 2DGS Micro-Relief • Drop .splat/.ply Live!' },
+        { title: '3D SDF-BRICK RAYMARCH STEP HEATMAP', sub: 'Zero-Polygon 64³ Local-Space Lipschitz Boulders · Cyan = Fast Trace · Amber = Grazing Rim' },
     ];
     let inspectorMode = 0;
     let inspectorBadge = null;
@@ -2402,6 +2405,13 @@ export async function initRoamerSky({
         });
     }
 
+    const showcase = createFlagshipShowcase({
+        camera,
+        skyController,
+        onSyncTourButton: (on) => document.getElementById('btn-tour')?.classList.toggle('active', on),
+        onSyncCinemaButton: (on) => document.getElementById('btn-cinema')?.classList.toggle('active', on),
+    });
+
     return {
         domeMesh,
         uniforms: cloudFieldUniforms,
@@ -2412,6 +2422,9 @@ export async function initRoamerSky({
         patchMaterial,
         upgradeRiverMaterial,
         createRiverMist,
+        isTourActive: () => showcase.isTourActive(),
+        toggleTour: () => showcase.toggleTour(),
+        toggleCinema: () => showcase.toggleCinema(),
         toggleAutoCycle() {
             skyController.autoCycle = !skyController.autoCycle;
             skyController.cycleSpeed = 0.014;
@@ -2419,6 +2432,7 @@ export async function initRoamerSky({
             return skyController.autoCycle;
         },
         update(elapsedSec, deltaSec) {
+            showcase.update(deltaSec);
             domeMesh.position.copy(camera.position);
             cloudFieldUniforms.uCloudAltLow.value = Math.max(1200.0, camera.position.y + 340.0);
             cloudFieldUniforms.uCloudAltHigh.value = cloudFieldUniforms.uCloudAltLow.value + 2400.0;

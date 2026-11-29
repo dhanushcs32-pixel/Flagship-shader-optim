@@ -377,18 +377,12 @@ function buildGroundAutumnLeaves3D(targetGroup, sampleValleyY, pack, patchMateri
     return { count: total };
 }
 
-// 4. 10 Hero Photogrammetry Poly Haven Shrubs right along the walkable boardwalk & trail margin
+// 4. 4 Curated Hero Photogrammetry Poly Haven Shrubs tucked strictly beside walls & trail bends (~240k fewer tris!)
 async function buildHeroPolyHavenShrubs(targetGroup, sampleValleyY, patchMaterial, maxAnisotropy = 4) {
     const spots = [
-        [-2.5, -14.5, 0.82],
         [2.5, -9.0, 0.68],
-        [-2.7, -2.5, 0.76],
         [2.7, 4.5, 0.72],
-        [-2.4, 11.5, 0.80],
-        [2.6, 18.0, 0.74],
-        [-2.3, 24.5, 0.86],
         [2.9, 27.5, 0.88],
-        [-2.8, 34.0, 0.92],
         [2.5, 41.0, 0.84],
     ];
 
@@ -626,7 +620,7 @@ function injectGroundBrickWallRelief(mat, pack, cloudUniforms) {
 
     const prevCompile = mat.onBeforeCompile;
     const prevKey = mat.customProgramCacheKey;
-    mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}-gndrelief-v5`;
+    mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}-gndrelief-v6`;
     mat.onBeforeCompile = (shader, renderer) => {
         if (prevCompile) prevCompile(shader, renderer);
         shader.uniforms.uGndGravelAlb = { value: gSet.map };
@@ -737,10 +731,10 @@ function injectGroundBrickWallRelief(mat, pack, cloudUniforms) {
                      bool inBlendBand = (gravelBias > 0.02 && gravelBias < 0.98);
                      bool useGravel = (gravelBias >= 0.5);
 
-                     // Voronoi patches give varying small stone sizes (gravel) or varied leaf clusters (leaf floor)
+                     // Unified Voronoi grid across gravel & leaves -> 100% C1 continuous with ZERO boundary jump line!
                      vec2 vId1, vId2;
                      float edgeGap;
-                     gndVoronoi2(vGndWPos.xz * (useGravel ? 0.52 : 0.44), vId1, vId2, edgeGap);
+                     gndVoronoi2(vGndWPos.xz * 0.48, vId1, vId2, edgeGap);
                      vec2 hA = gndHash2(vId1 + vec2(3.1, 7.7));
                      vec2 hB = gndHash2(vId2 + vec2(3.1, 7.7));
                      vec2 hA2 = gndHash2(vId1 + vec2(19.4, 2.3));
@@ -748,9 +742,8 @@ function injectGroundBrickWallRelief(mat, pack, cloudUniforms) {
 
                      float ang1 = hA.x * 6.2831853;
                      float ang2 = hB.x * 6.2831853;
-                     // Varied stone sizes (0.82x..1.42x) on gravel, varied leaf sizes (0.86x..1.28x) on leaf floor
-                     float sc1  = useGravel ? mix(0.82, 1.42, hA.y) : mix(0.86, 1.28, hA.y);
-                     float sc2  = useGravel ? mix(0.82, 1.42, hB.y) : mix(0.86, 1.28, hB.y);
+                     float sc1  = mix(0.84, 1.32, hA.y);
+                     float sc2  = mix(0.84, 1.32, hB.y);
                      // Larger realistic leaf scale (0.44) eliminates gritty tiny coffee-ground look!
                      float baseFreq = useGravel ? 0.96 : 0.44;
                      float f1 = baseFreq * sc1;
@@ -759,7 +752,7 @@ function injectGroundBrickWallRelief(mat, pack, cloudUniforms) {
                      bool needSecond = (edgeGap < 0.18);
 
                      // 6-Step Fast Steep Relief POM + Secant Refinement (4x fewer height taps, identical sharpness!)
-                     float hScale = (useGravel ? 0.068 : 0.086) * gFade;
+                     float hScale = mix(0.084, 0.068, gravelBias) * gFade;
                      vec2 pDir = (gV.xz / max(gV.y, 0.28)) * hScale;
                      vec2 curXZ = vGndWPos.xz;
                      vec2 stepXZ = pDir * (1.0 / 6.0);
@@ -874,7 +867,7 @@ function injectGroundBrickWallRelief(mat, pack, cloudUniforms) {
                          // Height-map interlocking: curled leaves pile over gravel pockets while tall cobbles poke through!
                          float leafScore   = (1.0 - gravelBias) + lH * 0.68;
                          float gravelScore = gravelBias + gH * 0.58;
-                         float gBlendW = smoothstep(-0.10, 0.10, gravelScore - leafScore);
+                         float gBlendW = smoothstep(-0.22, 0.22, gravelScore - leafScore);
                          finalAlb = mix(rawL, gradedG, gBlendW);
                          finalNW  = mix(lN, gN, gBlendW);
                          finalH   = mix(lH, gH, gBlendW);

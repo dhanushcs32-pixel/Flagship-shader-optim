@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Snower Valley Beas River — Ultra-Realism iGPU Edition</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2310202b'/><path d='M3 24 L12 10 L18 18 L23 12 L29 24 Z' fill='%237cd4ff'/></svg>" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -271,11 +272,13 @@
       <button id="btn-cycle" class="hud-btn" title="Auto-Cycle Midday -> Sunset -> Night (P)">Play Cycle (P)</button>
       <button id="btn-audio" class="hud-btn" title="Toggle Ambient River & Wind Sound (A)">Sound: Off (A)</button>
       <button id="btn-dof" class="hud-btn" title="Toggle Cinema Autofocus Depth-of-Field (B)">Lens DoF (B)</button>
+      <button id="btn-tour" class="hud-btn" title="Guided Flagship Showcase Tour (T)">Showcase Tour (T)</button>
+      <button id="btn-cinema" class="hud-btn" title="Hide HUD Cinema Mode (H)">Cinema (H)</button>
       <button id="btn-lock" class="hud-btn" title="Toggle Mouse Pointer Lock">Pointer Lock</button>
     </div>
     <div class="legend">
       <kbd>WASD</kbd>/<kbd>↑↓←→</kbd> Walk · <kbd>Shift</kbd> Brisk · <kbd>Drag</kbd> Look ·
-      <kbd>F</kbd> Fly · <kbd>M</kbd> Clay · <kbd>G</kbd> Sunset · <kbd>P</kbd> Cycle · <kbd>A</kbd> Sound · <kbd>B</kbd> DoF · <kbd>K</kbd> Sky · <kbd>1</kbd>–<kbd>5</kbd> Views
+      <kbd>T</kbd> Tour · <kbd>V</kbd> X-Ray · <kbd>H</kbd> Cinema · <kbd>F</kbd> Fly · <kbd>G</kbd> Sunset · <kbd>P</kbd> Cycle · <kbd>B</kbd> DoF · <kbd>K</kbd> Sky · <kbd>1</kbd>–<kbd>5</kbd> Views
     </div>
   </div>
 
@@ -4279,7 +4282,9 @@
       }
       stoneInst.instanceMatrix.needsUpdate = true;
       stoneInst.instanceColor.needsUpdate = true;
-      archGroup.add(stoneInst);
+      // Retired legacy oval wall blobs (2K Relief POM masonry renders real 3D dry-stone depth cleanly!)
+      stoneGeo.dispose();
+      stoneMat.dispose();
     }
     buildStoneWalls();
 
@@ -5748,6 +5753,8 @@
     document.getElementById('btn-cycle').addEventListener('click', toggleTimeCycle);
     document.getElementById('btn-audio').addEventListener('click', toggleAmbientAudio);
     document.getElementById('btn-dof').addEventListener('click', toggleLensDof);
+    document.getElementById('btn-tour')?.addEventListener('click', () => roamerSky?.toggleTour());
+    document.getElementById('btn-cinema')?.addEventListener('click', () => roamerSky?.toggleCinema());
     camBtns.forEach((b) => b.addEventListener('click', () => applyPreset(Number(b.dataset.preset))));
 
     // Mobile Touch Movement Pad
@@ -5853,7 +5860,9 @@
       prevTime = now;
       elapsed += dt;
 
-      updatePlayer(dt);
+      if (!roamerSky?.isTourActive?.()) {
+        updatePlayer(dt);
+      }
 
       // Update sky & river animations
       // skyDome.material.uniforms.uTime.value = elapsed;

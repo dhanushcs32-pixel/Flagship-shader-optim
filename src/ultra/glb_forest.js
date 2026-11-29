@@ -230,7 +230,8 @@ export async function upgradeFarForestWithGLBs(
     forestRefs,
     patchMaterial,
     maxAnisotropy = 4,
-    octaSystem = null
+    octaSystem = null,
+    sampleValleyY = null
 ) {
     if (!parentGroup || !forestRefs) return { swapped: 0, meshes: [] };
     const loader = new GLTFLoader();
@@ -398,13 +399,15 @@ export async function upgradeFarForestWithGLBs(
             // Never block cottages/veranda (x in [3, 20], z in [-15, 23]) or main walking corridor
             if (wx > 2.5 && wx < 21.5 && wz > -16.0 && wz < 23.0) return;
             if (wx < 4.5 && wz > -22.0 && wz < 48.0) return;
+            const exactY = typeof sampleValleyY === 'function' ? sampleValleyY(wx, wz) : yEst;
+            if (!Number.isFinite(exactY)) return;
             const lum = 0.56 + eRand() * 0.24;
             const warm = eRand();
             if (octa && eRand() < isPineBias) {
                 const isMature = eRand() < 0.80;
                 const targetH = 13.0 + eRand() * 9.5;
                 const entry = {
-                    x: wx, y: yEst - 0.6, z: wz,
+                    x: wx, y: exactY - 0.85, z: wz,
                     scale: targetH / (isMature ? matureH : spireH),
                     yaw: eRand() * Math.PI * 2,
                     r: lum * (0.64 + warm * 0.10),
@@ -417,7 +420,7 @@ export async function upgradeFarForestWithGLBs(
                 const isBush = eRand() < 0.42;
                 const targetList = isBush ? irlBushList : irlBroadleafList;
                 targetList.push({
-                    x: wx, y: yEst - (isBush ? 0.15 : 0.45), z: wz,
+                    x: wx, y: exactY - (isBush ? 0.35 : 0.65), z: wz,
                     height: isBush ? (3.4 + eRand() * 2.6) : (10.5 + eRand() * 6.5),
                     widthScale: isBush ? (1.05 + eRand() * 0.40) : (0.94 + eRand() * 0.24),
                     row: isBush ? 3 : Math.floor(eRand() * 3),

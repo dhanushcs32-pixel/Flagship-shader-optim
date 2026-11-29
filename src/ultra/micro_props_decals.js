@@ -247,7 +247,7 @@ async function buildMicroLogsAndStumps({ parentGroup, sampleValleyY, patchMateri
             file: 'fallen_mossy_log.glb', matClass: 1, castShadow: true,
             spots: [
                 // Sunk deeply (0.18..0.22m) & slope-aligned so logs rest half-buried in cobble bars (zero hovering tips!)
-                { x: -3.8, z: 22.4, yaw: 1.58, sc: 0.92, sink: 0.20, align: 0.92 },
+                { x: -5.2, z: 22.4, yaw: 1.58, sc: 0.92, sink: 0.20, align: 0.92 },
                 { x: -5.4, z:  4.2, yaw: 0.42, sc: 0.86, sink: 0.19, align: 0.92 },
                 { x: -4.2, z: 37.5, yaw: 2.35, sc: 0.88, sink: 0.20, align: 0.92 },
             ],
@@ -255,10 +255,9 @@ async function buildMicroLogsAndStumps({ parentGroup, sampleValleyY, patchMateri
         {
             file: 'mossy_tree_stump.glb', matClass: 1, castShadow: true,
             spots: [
-                // Seated strictly in the upper leafy bank/path margin (never out on open river gravel!)
-                { x:  2.35, z: 31.8, yaw: -0.85, sc: 0.92, sink: 0.14, align: 0.25 },
-                { x: -2.45, z: 12.6, yaw:  1.45, sc: 0.84, sink: 0.14, align: 0.25 },
-                { x:  2.75, z: 42.2, yaw:  0.40, sc: 0.88, sink: 0.14, align: 0.25 },
+                // Seated cleanly (sink 0.04) so mossy bark & cut top show clearly instead of a dark mud mound!
+                { x:  2.85, z: 31.8, yaw: -0.85, sc: 0.95, sink: 0.04, align: 0.20 },
+                { x:  2.95, z: 42.2, yaw:  0.40, sc: 0.92, sink: 0.04, align: 0.20 },
             ],
         },
         {
@@ -271,30 +270,17 @@ async function buildMicroLogsAndStumps({ parentGroup, sampleValleyY, patchMateri
         {
             file: 'tangled_dry_branches.glb', matClass: 1, castShadow: false,
             spots: [
-                { x: -2.55, z: 34.8, yaw: 0.95, sc: 1.02, sink: 0.08, align: 0.75 },
+                { x:  3.20, z: 34.8, yaw: 0.95, sc: 0.95, sink: 0.08, align: 0.75 },
                 { x:  2.20, z: 26.8, yaw: 2.20, sc: 0.95, sink: 0.08, align: 0.75 },
-                { x: -3.20, z: 22.8, yaw: -0.55, sc: 0.96, sink: 0.08, align: 0.75 },
-            ],
-        },
-        {
-            file: 'river_reeds_clump.glb', matClass: 2, castShadow: false,
-            spots: [
-                // Nestled directly beside fallen logs, boulder shoals & the bank edge (zero random lawn reeds!)
-                { x: -3.35, z: 21.8, yaw:  0.80, sc: 2.10, sink: 0.06, align: 0.25 },
-                { x: -4.85, z:  4.6, yaw:  2.45, sc: 2.25, sink: 0.06, align: 0.25 },
-                { x: -3.75, z: 37.0, yaw: -0.65, sc: 2.05, sink: 0.06, align: 0.25 },
-                { x: -2.95, z: 12.1, yaw:  1.75, sc: 2.15, sink: 0.06, align: 0.25 },
-                { x: -4.40, z: -5.8, yaw:  1.15, sc: 2.15, sink: 0.06, align: 0.25 },
             ],
         },
         {
             file: 'lush_bush_single.glb', matClass: 2, castShadow: false,
             spots: [
                 // Anchored tightly against stump bases & retaining wall corners
-                { x:  2.70, z: 31.4, yaw:  0.40, sc: 1.95, sink: 0.06, align: 0.15 },
-                { x: -2.10, z: 12.9, yaw:  2.10, sc: 2.05, sink: 0.06, align: 0.15 },
+                { x:  3.40, z: 31.4, yaw:  0.40, sc: 1.95, sink: 0.06, align: 0.15 },
                 { x:  2.45, z: 22.8, yaw: -1.15, sc: 1.90, sink: 0.06, align: 0.15 },
-                { x:  2.95, z: 41.8, yaw:  1.35, sc: 2.00, sink: 0.06, align: 0.15 },
+                { x:  3.45, z: 41.8, yaw:  1.35, sc: 2.00, sink: 0.06, align: 0.15 },
             ],
         },
     ];
@@ -363,7 +349,7 @@ async function buildMicroLogsAndStumps({ parentGroup, sampleValleyY, patchMateri
                             sssColor: new THREE.Color(0x9ea04e), cuticleGain: 0.30, bounceGain: 0.52,
                         };
                     } else {
-                        mat.color.multiplyScalar(0.86);
+                        mat.color.multiplyScalar(0.96);
                         mat.envMapIntensity = 0.28;
                         mat.userData.roamerGroundBlend = { mode: item.matClass === 0 ? 1.0 : 3.0 };
                         if (item.matClass === 0) {

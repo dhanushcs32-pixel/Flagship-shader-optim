@@ -345,6 +345,11 @@ function injectNagwainIRLShader(mat, { geoNormTex, splatTex, detailTex, isBackdr
                  varying vec2 vEroUv;`
             )
             .replace(
+                '#include <begin_vertex>',
+                `#include <begin_vertex>
+                 ${isBackdrop ? '' : 'transformed.y -= (1.0 - smoothstep(0.05, 1.80, transformed.y)) * 4.5;'}`
+            )
+            .replace(
                 '#include <worldpos_vertex>',
                 `#include <worldpos_vertex>
                  vEroWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
