@@ -84,36 +84,102 @@ in vec4 aInstScaleSeed; // xyz = half-extents (sx, sy, sz), w = unique fracture 
 in vec4 aInstQuat;      // xyzw = unit rotation quaternion
 in vec4 aInstTintMoss;  // rgb = linear rock tint, a = mossiness (0..1)
 
+out vec3 vLocalPos;
 out vec3 vWorldPos;
-out vec3 vInstPos;
-out vec3 vInstScale;
-out vec4 vInstQuat;
-out vec3 vInstTint;
-out float vBrickIdx;
-out float vSeed;
-out float vMoss;
+flat out vec3 vInstPos;
+flat out vec3 vInstScale;
+flat out vec3 vInvScale;
+flat out vec4 vInstQuat;
+flat out vec3 vInstTint;
+flat out float vBrickIdx;
+flat out float vSeed;
+flat out float vMoss;
+flat out vec3 vRoL;
+flat out vec4 vSeedPh;
 flat out vec4 vProjRow2;
 flat out vec4 vProjRow3;
 
 vec3 qrotV(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
+vec3 qrotInvV(vec4 q, vec3 v) {
+  return v + 2.0 * cross(-q.xyz, cross(-q.xyz, v) + q.w * v);
+}
 
 void main() {
   vec3 localScaled = position * aInstScaleSeed.xyz;
   vec3 wp = aInstPosBrick.xyz + qrotV(aInstQuat, localScaled);
+  vec3 invScale = 1.0 / max(aInstScaleSeed.xyz, vec3(1e-3));
 
+  vLocalPos  = position;
   vWorldPos  = wp;
   vInstPos   = aInstPosBrick.xyz;
   vInstScale = aInstScaleSeed.xyz;
+  vInvScale  = invScale;
   vInstQuat  = aInstQuat;
   vInstTint  = aInstTintMoss.rgb;
   vBrickIdx  = aInstPosBrick.w;
   vSeed      = aInstScaleSeed.w;
   vMoss      = aInstTintMoss.a;
+  vRoL       = qrotInvV(aInstQuat, cameraPosition - aInstPosBrick.xyz) * invScale;
+  vSeedPh    = aInstScaleSeed.w * vec4(1.7, 2.3, 4.1, 3.1);
   vProjRow2  = vec4(projectionMatrix[0][2], projectionMatrix[1][2], projectionMatrix[2][2], projectionMatrix[3][2]);
   vProjRow3  = vec4(projectionMatrix[0][3], projectionMatrix[1][3], projectionMatrix[2][3], projectionMatrix[3][3]);
 
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+}
+`;
+
+const SDF_SHADOW_VERT = /* glsl */ `
+precision highp float;
+
+in vec4 aInstPosBrick;
+in vec4 aInstScaleSeed;
+in vec4 aInstQuat;
+
+out vec3 vLocalPos;
+flat out vec3 vInstPos;
+flat out vec3 vInstScale;
+flat out vec4 vInstQuat;
+flat out float vBrickIdx;
+flat out vec3 vRoL;
+flat out vec3 vRdLOrtho;
+flat out vec4 vProjRow2;
+flat out vec4 vProjRow3;
+
+vec3 qrotV(vec4 q, vec3 v) {
+  return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+vec3 qrotInvV(vec4 q, vec3 v) {
+  return v + 2.0 * cross(-q.xyz, cross(-q.xyz, v) + q.w * v);
+}
+
+void main() {
+  // Conservative orientation-safe submerged riverbed boulder cull (zero shadow fragments underwater!)
+  if (aInstPosBrick.y + length(aInstScaleSeed.xyz) < -0.35) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  vec3 localScaled = position * aInstScaleSeed.xyz;
+  vec3 wp = aInstPosBrick.xyz + qrotV(aInstQuat, localScaled);
+  vec3 invScale = 1.0 / max(aInstScaleSeed.xyz, vec3(1e-3));
+
+  vLocalPos  = position;
+  vInstPos   = aInstPosBrick.xyz;
+  vInstScale = aInstScaleSeed.xyz;
+  vInstQuat  = aInstQuat;
+  vBrickIdx  = aInstPosBrick.w;
+  vProjRow2  = vec4(projectionMatrix[0][2], projectionMatrix[1][2], projectionMatrix[2][2], projectionMatrix[3][2]);
+  vProjRow3  = vec4(projectionMatrix[0][3], projectionMatrix[1][3], projectionMatrix[2][3], projectionMatrix[3][3]);
+
+  if (vProjRow3.w > 0.5) {
+    vec3 rdW = normalize(-vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
+    vRdLOrtho = normalize(qrotInvV(aInstQuat, rdW) * invScale);
+    vRoL = vec3(0.0);
+  } else {
+    vRoL = qrotInvV(aInstQuat, cameraPosition - aInstPosBrick.xyz) * invScale;
+    vRdLOrtho = vec3(0.0, 0.0, -1.0);
+  }
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }
 `;
@@ -160,14 +226,18 @@ uniform vec4  uValleyShadowBounds;
 uniform float uValleyShadowEnabled;
 uniform float uDebugMode;
 
+in vec3  vLocalPos;
 in vec3  vWorldPos;
-in vec3  vInstPos;
-in vec3  vInstScale;
-in vec4  vInstQuat;
-in vec3  vInstTint;
-in float vBrickIdx;
-in float vSeed;
-in float vMoss;
+flat in vec3  vInstPos;
+flat in vec3  vInstScale;
+flat in vec3  vInvScale;
+flat in vec4  vInstQuat;
+flat in vec3  vInstTint;
+flat in float vBrickIdx;
+flat in float vSeed;
+flat in float vMoss;
+flat in vec3  vRoL;
+flat in vec4  vSeedPh;
 flat in vec4 vProjRow2;
 flat in vec4 vProjRow3;
 
@@ -186,37 +256,37 @@ float evalDetailedSdf(vec3 p, float brickIdx, vec4 seedPh, bool useDetail) {
 
 void main() {
   vec3 toBox = vWorldPos - cameraPosition;
-  float boxDist = length(toBox);
+  float boxDist2 = dot(toBox, toBox);
   // Full visibility across the Beas River + top-down overview (fast 10-step trace beyond 38m!)
-  if (boxDist > 145.0) discard;
+  if (boxDist2 > 21025.0) discard;
+  float boxDist = sqrt(boxDist2);
   vec3 rdW = toBox / max(boxDist, 1e-4);
 
-  // Transform world ray into local [-1, +1]^3 unit brick (exact Lipschitz = 1 under non-uniform scale!)
-  vec3 invScale = 1.0 / max(vInstScale, vec3(1e-3));
-  vec3 roL = qrotInv(vInstQuat, cameraPosition - vInstPos) * invScale;
-  vec3 rdL = normalize(qrotInv(vInstQuat, rdW) * invScale);
-
-  vec2 tHitBox = intersectUnitBox(roL, rdL);
-  if (tHitBox.x >= tHitBox.y) discard;
+  // Zero-qrotInv local ray setup: vLocalPos on BackSide proxy box is the exact local exit point!
+  vec3 rayL = vLocalPos - vRoL;
+  float tMax = length(rayL);
+  if (tMax < 1e-5) discard;
+  vec3 rdL = rayL / tMax;
+  vec3 invD = 1.0 / mix(rdL, vec3(1e-6), lessThan(abs(rdL), vec3(1e-6)));
+  vec3 tMin = min((-1.0 - vRoL) * invD, (1.0 - vRoL) * invD);
+  float t = max(max(tMin.x, max(tMin.y, tMin.z)), 0.0);
+  if (t >= tMax) discard;
 
   bool useDetail = (boxDist < 24.0);
-  vec4 seedPh = vSeed * vec4(1.7, 2.3, 4.1, 3.1);
-  float t = tHitBox.x;
-  float tMax = tHitBox.y;
   float epsHit = mix(0.0022, 0.0055, smoothstep(14.0, 48.0, boxDist));
   bool hit = false;
-  vec3 hitL = roL + rdL * t;
+  vec3 hitL = vRoL + rdL * t;
   int stepsUsed = 0;
   int maxSteps = (boxDist < 38.0) ? 20 : 10;
 
   for (int i = 0; i < 20; i++) {
     if (i >= maxSteps) break;
     stepsUsed = i + 1;
-    hitL = roL + rdL * t;
+    hitL = vRoL + rdL * t;
     float dBase = sampleSdfBrick(uSdfTex, hitL, vBrickIdx, uSdfMaxDist);
     float d = dBase;
     if (useDetail && dBase < 0.085) {
-      d = dBase + rockCleavageWarp(hitL, seedPh);
+      d = dBase + rockCleavageWarp(hitL, vSeedPh);
       if (d < epsHit) { hit = true; break; }
       t += max(d * 0.72, 0.003);
     } else {
@@ -249,12 +319,12 @@ void main() {
   const vec3 k2 = vec3(-1.0,  1.0, -1.0);
   const vec3 k3 = vec3( 1.0,  1.0,  1.0);
   vec3 nL = normalize(
-    k0 * evalDetailedSdf(hitL + k0 * gEps, vBrickIdx, seedPh, useDetail) +
-    k1 * evalDetailedSdf(hitL + k1 * gEps, vBrickIdx, seedPh, useDetail) +
-    k2 * evalDetailedSdf(hitL + k2 * gEps, vBrickIdx, seedPh, useDetail) +
-    k3 * evalDetailedSdf(hitL + k3 * gEps, vBrickIdx, seedPh, useDetail)
+    k0 * evalDetailedSdf(hitL + k0 * gEps, vBrickIdx, vSeedPh, useDetail) +
+    k1 * evalDetailedSdf(hitL + k1 * gEps, vBrickIdx, vSeedPh, useDetail) +
+    k2 * evalDetailedSdf(hitL + k2 * gEps, vBrickIdx, vSeedPh, useDetail) +
+    k3 * evalDetailedSdf(hitL + k3 * gEps, vBrickIdx, vSeedPh, useDetail)
   );
-  vec3 geoNW = normalize(qrot(vInstQuat, nL * invScale));
+  vec3 geoNW = normalize(qrot(vInstQuat, nL * vInvScale));
 
   // Analytical 2-tap SDF crevice Ambient Occlusion (crisp dark rock ledges & cleavage seams!)
   float aoD1 = sampleSdfBrick(uSdfTex, hitL + nL * 0.10, vBrickIdx, uSdfMaxDist);
@@ -422,11 +492,13 @@ precision highp sampler3D;
 uniform sampler3D uSdfTex;
 uniform float uSdfMaxDist;
 
-in vec3  vWorldPos;
-in vec3  vInstPos;
-in vec3  vInstScale;
-in vec4  vInstQuat;
-in float vBrickIdx;
+in vec3  vLocalPos;
+flat in vec3  vInstPos;
+flat in vec3  vInstScale;
+flat in vec4  vInstQuat;
+flat in float vBrickIdx;
+flat in vec3  vRoL;
+flat in vec3  vRdLOrtho;
 flat in vec4 vProjRow2;
 flat in vec4 vProjRow3;
 
@@ -444,22 +516,29 @@ vec4 packDepthToRGBA(const in float v) {
 }
 
 void main() {
-  // Support BOTH orthographic DirectionalLight shadow maps AND perspective cameras cleanly!
-  bool isOrtho = (vProjRow3.w > 0.5);
-  vec3 rdW = isOrtho
-    ? normalize(-vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]))
-    : normalize(vWorldPos - cameraPosition);
-  vec3 roW = isOrtho ? (vWorldPos - rdW * 8.0) : cameraPosition;
-
-  vec3 invScale = 1.0 / max(vInstScale, vec3(1e-3));
-  vec3 roL = qrotInv(vInstQuat, roW - vInstPos) * invScale;
-  vec3 rdL = normalize(qrotInv(vInstQuat, rdW) * invScale);
-
-  vec2 tHitBox = intersectUnitBox(roL, rdL);
-  if (tHitBox.x >= tHitBox.y) discard;
-
-  float t = tHitBox.x;
-  float tMax = tHitBox.y;
+  // Support BOTH orthographic DirectionalLight shadow maps AND perspective cameras cleanly (zero fragment qrotInv)!
+  vec3 roL;
+  vec3 rdL;
+  float t;
+  float tMax;
+  if (vProjRow3.w > 0.5) {
+    rdL = vRdLOrtho;
+    roL = vLocalPos - rdL * 4.0;
+    vec2 tHitBox = intersectUnitBox(roL, rdL);
+    if (tHitBox.x >= tHitBox.y) discard;
+    t = tHitBox.x;
+    tMax = tHitBox.y;
+  } else {
+    vec3 rayL = vLocalPos - vRoL;
+    tMax = length(rayL);
+    if (tMax < 1e-5) discard;
+    rdL = rayL / tMax;
+    roL = vRoL;
+    vec3 invD = 1.0 / mix(rdL, vec3(1e-6), lessThan(abs(rdL), vec3(1e-6)));
+    vec3 tMin = min((-1.0 - roL) * invD, (1.0 - roL) * invD);
+    t = max(max(tMin.x, max(tMin.y, tMin.z)), 0.0);
+    if (t >= tMax) discard;
+  }
   bool hit = false;
   vec3 hitL = roL + rdL * t;
 
@@ -739,7 +818,7 @@ export async function createSDFBoulderSystem({
 
     const depthMat = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
-        vertexShader: SDF_BOULDER_VERT,
+        vertexShader: SDF_SHADOW_VERT,
         fragmentShader: SDF_SHADOW_FRAG,
         uniforms: {
             uSdfTex: { value: sdfTex },

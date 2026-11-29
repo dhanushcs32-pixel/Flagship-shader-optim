@@ -89,7 +89,8 @@ void main() {
 
   // Nighttime: warm flickering Himalayan riverside fireflies (selective ~35% of particles)
   float isFirefly = step(0.65, fract(vSeed * 19.37));
-  float blink = pow(vPulse, 4.0) * isFirefly * smoothstep(0.45, 0.88, uNightFactor);
+  float p2 = vPulse * vPulse;
+  float blink = (p2 * p2) * isFirefly * smoothstep(0.45, 0.88, uNightFactor);
   vec3 nightCol = vec3(3.4, 2.8, 0.55) * blink;
   float nightAlpha = soft * blink * distFade * 0.95;
 

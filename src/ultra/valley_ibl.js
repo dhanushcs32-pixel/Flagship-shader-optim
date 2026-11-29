@@ -51,7 +51,13 @@ void main() {
   // Physical solar specular lobe for wet rocks, water & metal roofs
   float sunDot = max(dot(rd, sun), 0.0);
   float sunUp = smoothstep(-0.08, 0.05, sun.y) * (1.0 - uNightFactor * 0.94);
-  sky += sunLin * (pow(sunDot, 10.0) * 0.28 + pow(sunDot, 128.0) * 1.75) * sunUp;
+  float sd2 = sunDot * sunDot;
+  float sd4 = sd2 * sd2;
+  float sd8 = sd4 * sd4;
+  float sd16 = sd8 * sd8;
+  float sd32 = sd16 * sd16;
+  float sd64 = sd32 * sd32;
+  sky += sunLin * ((sd8 * sd2) * 0.28 + (sd64 * sd64) * 1.75) * sunUp;
 
   // Kullu valley mountain rim (elev 0.0..0.18) + glacial river / autumn-leaf lower hemisphere bounce
   float ridgeProfile = 0.16 * (0.65 + 0.35 * sin(atan(rd.z, rd.x) * 2.0 + 0.6));

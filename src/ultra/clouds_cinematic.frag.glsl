@@ -6,6 +6,7 @@ out vec4 fragColor;
 
 uniform float uTime;
 uniform float uFrameIndex;
+uniform float uFrameJitter;
 uniform float uCloudQuality; // 1.0 main pass, 0.5 planar reflection pass
 uniform float uSkyDepthCull; // 1.0 in half-res main sky pass -> discards occluded terrain/tree pixels!
 uniform sampler2D uSkySceneDepth;
@@ -69,10 +70,10 @@ float noise2D(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-// Spatiotemporal golden-ratio Interleaved Gradient Noise (resolved noise-free by 16-frame TAA)
-float temporalIGN(vec2 fragCoord, float frameIdx) {
+// Spatiotemporal golden-ratio Interleaved Gradient Noise (uses CPU-hoisted uFrameJitter)
+float temporalIGN(vec2 fragCoord, float frameJitter) {
   float ign = fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
-  return fract(ign + 0.61803398875 * mod(frameIdx, 64.0));
+  return fract(ign + frameJitter);
 }
 
 vec3 srgbToLin(vec3 c) {
@@ -150,70 +151,56 @@ float heightGradFast(float h, float maxH, float invHb, float invTopSpan) {
   return (tb * tb * (3.0 - 2.0 * tb)) * (tt * tt * (3.0 - 2.0 * tt));
 }
 
-// 6-step Schneider / Horizon: Zero Dawn cone-sampled light march + long-range inter-cloud shadow tap
-// Step 0 includes 64^3 Detail erosion so individual cauliflower lobes cast soft 3D crease shadows!
+// 6-step Schneider cone-sampled light march using pre-hoisted vec4(dx, dy, dz, dh) offsets
 float marchConeLight3D(
   vec3 basePos3D, vec3 detPos3D, float h,
-  vec3 lStepBase, vec3 lStepDet, float lStepH,
-  vec3 coneU, vec3 coneV,
+  vec4 coneOff0, vec4 coneOff1, vec4 coneOff2, vec4 coneOff3, vec4 coneOff4, vec4 coneOff5,
+  vec3 detOff0,
   float invCov, float maxH, float invHb, float invTopSpan,
   float detErodeBase, float distLod, bool highQual
 ) {
   float tau = 0.0;
 
-  // Step 0 (52m): Base + Detail cauliflower micro self-shadowing
-  const float D0 = 52.0;
-  float h0 = h + lStepH * D0;
+  float h0 = h + coneOff0.w;
   if (h0 > 0.0 && h0 < maxH) {
-    float bc0 = textureLod(uCloudBase3D, basePos3D + lStepBase * D0, distLod * 0.6).r;
+    float bc0 = textureLod(uCloudBase3D, basePos3D + coneOff0.xyz, distLod * 0.6).r;
     float c0  = clamp(1.0 - (1.0 - bc0) * invCov, 0.0, 1.0) * heightGradFast(h0, maxH, invHb, invTopSpan);
     if (highQual && distLod < 0.75 && c0 > 0.02) {
-      float df0 = textureLod(uCloudDetail3D, detPos3D + lStepDet * D0, distLod * 0.7).r;
+      float df0 = textureLod(uCloudDetail3D, detPos3D + detOff0, distLod * 0.7).r;
       float e0  = (1.0 - df0) * detErodeBase * mix(0.32, 1.0, smoothstep(0.04, 0.34, h0 / maxH)) * (1.0 - c0 * 0.50);
       c0 = clamp((c0 - e0) / max(1.0 - e0, 0.12), 0.0, 1.0);
     }
     tau += c0 * 0.92;
   }
 
-  // Steps 1..4: widening cone taps for soft multi-turret cumulus self-shadowing
-  const float D1 = 128.0;
-  float h1 = h + lStepH * D1;
+  float h1 = h + coneOff1.w;
   if (h1 > 0.0 && h1 < maxH) {
-    vec3 off1 = lStepBase * D1 + (coneU * 0.24 + coneV * 0.16) * 0.04;
-    float bc1 = textureLod(uCloudBase3D, basePos3D + off1, min(distLod + 0.35, 1.4)).r;
+    float bc1 = textureLod(uCloudBase3D, basePos3D + coneOff1.xyz, min(distLod + 0.35, 1.4)).r;
     tau += clamp(1.0 - (1.0 - bc1) * invCov, 0.0, 1.0) * heightGradFast(h1, maxH, invHb, invTopSpan) * 1.12;
   }
 
-  const float D2 = 260.0;
-  float h2 = h + lStepH * D2;
+  float h2 = h + coneOff2.w;
   if (h2 > 0.0 && h2 < maxH) {
-    vec3 off2 = lStepBase * D2 + (-coneU * 0.32 + coneV * 0.28) * 0.07;
-    float bc2 = textureLod(uCloudBase3D, basePos3D + off2, min(distLod + 0.70, 1.8)).r;
+    float bc2 = textureLod(uCloudBase3D, basePos3D + coneOff2.xyz, min(distLod + 0.70, 1.8)).r;
     tau += clamp(1.0 - (1.0 - bc2) * invCov, 0.0, 1.0) * heightGradFast(h2, maxH, invHb, invTopSpan) * 1.38;
   }
 
-  const float D3 = 480.0;
-  float h3 = h + lStepH * D3;
+  float h3 = h + coneOff3.w;
   if (h3 > 0.0 && h3 < maxH) {
-    vec3 off3 = lStepBase * D3 + (coneU * 0.18 - coneV * 0.40) * 0.10;
-    float bc3 = textureLod(uCloudBase3D, basePos3D + off3, min(distLod + 1.1, 2.1)).r;
+    float bc3 = textureLod(uCloudBase3D, basePos3D + coneOff3.xyz, min(distLod + 1.1, 2.1)).r;
     tau += clamp(1.0 - (1.0 - bc3) * invCov, 0.0, 1.0) * heightGradFast(h3, maxH, invHb, invTopSpan) * 1.65;
   }
 
   if (highQual) {
-    const float D4 = 780.0;
-    float h4 = h + lStepH * D4;
+    float h4 = h + coneOff4.w;
     if (h4 > 0.0 && h4 < maxH) {
-      vec3 off4 = lStepBase * D4 + (-coneU * 0.36 - coneV * 0.24) * 0.14;
-      float bc4 = textureLod(uCloudBase3D, basePos3D + off4, min(distLod + 1.5, 2.5)).r;
+      float bc4 = textureLod(uCloudBase3D, basePos3D + coneOff4.xyz, min(distLod + 1.5, 2.5)).r;
       tau += clamp(1.0 - (1.0 - bc4) * invCov, 0.0, 1.0) * heightGradFast(h4, maxH, invHb, invTopSpan) * 1.85;
     }
 
-    // Step 5 (3x cone length): distant neighbor cloud inter-shadowing
-    const float D5 = 1350.0;
-    float h5 = h + lStepH * D5;
+    float h5 = h + coneOff5.w;
     if (h5 > 0.0 && h5 < maxH) {
-      float bc5 = textureLod(uCloudBase3D, basePos3D + lStepBase * D5, 2.5).r;
+      float bc5 = textureLod(uCloudBase3D, basePos3D + coneOff5.xyz, 2.5).r;
       tau += clamp(1.0 - (1.0 - bc5) * invCov, 0.0, 1.0) * heightGradFast(h5, maxH, invHb, invTopSpan) * 1.60;
     }
   }
@@ -462,6 +449,13 @@ void main() {
       vec3 lAxis = normalize(vec3(lightDir.x, lightDir.z, lightDir.y));
       vec3 coneU = normalize(cross(abs(lAxis.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), lAxis));
       vec3 coneV = cross(lAxis, coneU);
+      vec4 coneOff0 = vec4(lightStepBase * 52.0, lightStepH * 52.0);
+      vec4 coneOff1 = vec4(lightStepBase * 128.0 + (coneU * 0.24 + coneV * 0.16) * 0.04, lightStepH * 128.0);
+      vec4 coneOff2 = vec4(lightStepBase * 260.0 + (-coneU * 0.32 + coneV * 0.28) * 0.07, lightStepH * 260.0);
+      vec4 coneOff3 = vec4(lightStepBase * 480.0 + (coneU * 0.18 - coneV * 0.40) * 0.10, lightStepH * 480.0);
+      vec4 coneOff4 = vec4(lightStepBase * 780.0 + (-coneU * 0.36 - coneV * 0.24) * 0.14, lightStepH * 780.0);
+      vec4 coneOff5 = vec4(lightStepBase * 1350.0, lightStepH * 1350.0);
+      vec3 detOff0  = lightStepDet * 52.0;
 
       // Dual-lobe Henyey-Greenstein phase (crisp silver linings + bright sunlit creases)
       float hgFwd  = clamp(hgNorm(lightCos, 0.70) * 0.16, 0.0, 2.20);
@@ -489,7 +483,7 @@ void main() {
       float rimScale = mix((0.28 + 0.96 * uSunsetFactor) * sunCloudVis, 0.46 * moonVis, moonWeight);
 
       // Spatiotemporal blue-noise jitter + footprint-aware empty-space stride (never skips clouds vertically)
-      float jitter = temporalIGN(gl_FragCoord.xy, uFrameIndex);
+      float jitter = temporalIGN(gl_FragCoord.xy, uFrameJitter);
       float stepMul = highQual ? 1.0 : 1.75;
       float fineDt = clamp((24.0 + tEnter * 0.0024) * stepMul, 24.0, 125.0);
       float horizLen = max(length(rd.xz), 1e-4);
@@ -609,8 +603,8 @@ void main() {
               if (!hasCachedTau || ((denseHitIdx & 1) == frameParity)) {
                 cachedTau = marchConeLight3D(
                   basePos3D, detPos3D, h,
-                  lightStepBase, lightStepDet, lightStepH,
-                  coneU, coneV,
+                  coneOff0, coneOff1, coneOff2, coneOff3, coneOff4, coneOff5,
+                  detOff0,
                   invCov, maxH, invHb, invTopSpan,
                   detErodeBase, distLod, highQual
                 );
@@ -653,11 +647,13 @@ void main() {
             stepCol += activeRimCol * (phase * primaryLit * (0.36 + 0.64 * thinEdge) + rimGlow * 0.38);
 
             float extinctionK = mix(0.015, 0.010, localStr);
-            float alpha = 1.0 - exp(-d * fineDt * extinctionK);
-            accumLight += T * alpha * stepCol;
-            weightedDist += T * alpha * t;
-            weightSum += T * alpha;
-            T *= (1.0 - alpha);
+            float stepT = exp(-d * fineDt * extinctionK);
+            float alpha = 1.0 - stepT;
+            float wStep = T * alpha;
+            accumLight += wStep * stepCol;
+            weightedDist += wStep * t;
+            weightSum += wStep;
+            T *= stepT;
             if (T < 0.02) {
               T = 0.0;
               break;

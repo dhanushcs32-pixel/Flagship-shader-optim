@@ -24,38 +24,60 @@ const FALLBACK_META = {
     },
 };
 
-const IRL_TREE_VERT = /* glsl */ `
+function buildIRLTreeVert(cloudShadowChunk) {
+    return /* glsl */ `
 precision highp float;
+#define texture2D(s, uv) textureLod(s, uv, 0.0)
 
 in vec4 aInstPosScale; // xyz = ground base pos, w = world height H (m)
 in vec4 aInstParams;   // x = yaw (rad), y = row index (0..3), z = world width W (m), w = mirror sign (+1 or -1)
 in vec3 aInstTint;     // linear RGB tint
 
 uniform float uTime;
+uniform vec3  uSunDir;
 uniform vec2  uWindDir;
+uniform float uCloudAltLow;
+uniform float uCloudScale;
+uniform float uCloudCover;
+uniform float uCloudShadowStrength;
+uniform vec3  uSkyHorizon;
+uniform vec3  uSkyHorizonWarm;
+uniform vec3  uSkyMid;
+uniform vec3  uSunColor;
+uniform float uSunsetFactor;
+uniform float uNightFactor;
+uniform float uLinearHDR;
+uniform float uAlpenglowAmp;
+uniform sampler2D uValleyShadowTex;
+uniform vec4  uValleyShadowBounds;
+uniform float uValleyShadowEnabled;
 uniform float uWindAmp;
 uniform float uBaseFrac;
 
 out vec2  vAtlasUv;
 out vec2  vQuadUv;
-out vec3  vWorldPos;
-out vec3  vBbRight;
-out vec3  vBbFwd;
-out vec3  vTint;
-out float vFlipX;
+flat out vec3  vBbRight;
+flat out vec3  vBbFwd;
+flat out vec3  vTint;
+flat out float vFlipX;
+flat out vec3  vViewDirW;
+flat out vec2  vShadVis;
+flat out vec3  vAlpen;
+flat out vec4  vHaze;
+
+${cloudShadowChunk}
 
 void main() {
   vec3 basePos = aInstPosScale.xyz;
   float worldH = aInstPosScale.w;
   float worldW = aInstParams.z;
+  vec3 treeCenter = basePos + vec3(0.0, worldH * 0.5, 0.0);
 
-  // Cylindrical Y-axis billboard: keeps vertical trunks 100% upright even looking up steep mountain slopes
   vec2 toCamXZ = cameraPosition.xz - basePos.xz;
   float horizDist = max(length(toCamXZ), 1e-4);
   vec3 bbFwd   = vec3(toCamXZ.x / horizDist, 0.0, toCamXZ.y / horizDist);
-  vec3 bbRight = vec3(bbFwd.z, 0.0, -bbFwd.x); // cross((0,1,0), bbFwd)
+  vec3 bbRight = vec3(bbFwd.z, 0.0, -bbFwd.x);
 
-  // Gentle breeze sway anchored at trunk base (position.y in [0..1])
   float swayMask = position.y * position.y;
   vec2 windN = normalize(uWindDir + vec2(1e-4, 0.0));
   float ph = dot(basePos.xz, windN) * 0.14 - uTime * 1.35;
@@ -64,7 +86,6 @@ void main() {
   float yLocal = (position.y - uBaseFrac) * worldH;
   vec3 wp = basePos + bbRight * (position.x * worldW) + vec3(0.0, yLocal, 0.0) + vec3(windN.x * sway, 0.0, windN.y * sway);
 
-  // Discrete 4-angle yaw snapping (0, 90, 180, 270 deg) -> full 1024x1024 sharpness, zero triple-blend smear!
   float camAz = atan(bbFwd.x, bbFwd.z);
   float relAz = camAz - aInstParams.x;
   float colIdx = mod(floor(relAz * 0.63661977 + 0.5), 4.0);
@@ -72,22 +93,73 @@ void main() {
 
   float flipX = aInstParams.w;
   float uLocal = (flipX < 0.0) ? (0.5 - position.x) : (position.x + 0.5);
-  float vLocal = 1.0 - position.y; // flipY = false: Row 0 is top [0..0.25], tree top is vLocal=0
+  float vLocal = 1.0 - position.y;
 
   vAtlasUv = vec2(
     (colIdx + clamp(uLocal, 0.004, 0.996)) * 0.25,
     (aInstParams.y + clamp(vLocal, 0.004, 0.996)) * 0.25
   );
   vQuadUv = vec2(position.x + 0.5, position.y);
-  vWorldPos = wp;
   vBbRight = bbRight;
   vBbFwd = bbFwd;
   vTint = aInstTint;
   vFlipX = flipX;
 
+  vec3 toCam = cameraPosition - treeCenter;
+  float camDist = max(length(toCam), 1e-4);
+  vViewDirW = toCam / camDist;
+
+  // Hoist valley shadow, cloud shadow, alpenglow & Rayleigh haze once per tree!
+  vec3 sun = normalize(uSunDir);
+  float mtnSunVis = 1.0;
+  float canyonAO = 1.0;
+  if (uValleyShadowEnabled > 0.5) {
+    vec2 vShadUv = (treeCenter.xz - uValleyShadowBounds.xy) * uValleyShadowBounds.zw;
+    if (vShadUv.x >= 0.0 && vShadUv.x <= 1.0 && vShadUv.y >= 0.0 && vShadUv.y <= 1.0) {
+      vec2 vs = textureLod(uValleyShadowTex, vShadUv, 0.0).rg;
+      mtnSunVis = mix(0.08, 1.0, vs.r);
+      canyonAO  = vs.g;
+    }
+  }
+  float shadVis = clamp(uCloudShadowStrength * 1.15, 0.0, 0.95);
+  float cShad = (sun.y > 0.02 && mtnSunVis > 0.09 && shadVis > 0.005)
+    ? roamerCloudShadow(treeCenter, sun, uCloudAltLow, uTime, uWindDir, uCloudScale, uCloudCover)
+    : 0.0;
+  vShadVis = vec2(mtnSunVis * (1.0 - cShad * shadVis), canyonAO);
+
+  vAlpen = vec3(0.0);
+  if (uSunsetFactor > 0.005 && treeCenter.y > 40.0) {
+    float ridgeH = smoothstep(40.0, 300.0, treeCenter.y);
+    vAlpen = mix(uSunColor, uSkyHorizonWarm, 0.55) * ridgeH * uSunsetFactor
+      * (1.0 - uNightFactor * 0.92) * mtnSunVis * (1.0 - cShad * 0.7) * uAlpenglowAmp * 0.28;
+  }
+
+  float airD = max(camDist - 95.0, 0.0);
+  float altThin = mix(1.0, 0.74, smoothstep(60.0, 460.0, treeCenter.y));
+  float rayK = mix(0.00088, 0.00130, uSunsetFactor);
+  float hazeT = clamp((1.0 - exp(-airD * rayK)) * altThin * smoothstep(95.0, 185.0, camDist), 0.0, 0.76);
+  vec3 hazeLin = vec3(0.0);
+  float hazeMix = 0.0;
+  if (hazeT > 0.001) {
+    vec2 dirH = normalize((-toCam).xz + vec2(1e-4));
+    vec2 sunH = normalize(sun.xz + vec2(1e-4));
+    float sunAlign = max(dot(dirH, sunH), 0.0);
+    vec3 coolAir = mix(uSkyHorizon, uSkyMid, 0.34) * vec3(0.96, 0.99, 1.05);
+    vec3 hazeSrgb = mix(
+      coolAir,
+      uSkyHorizonWarm,
+      clamp(pow(max(sunAlign, 1e-4), 1.8) * (0.35 + 0.55 * uSunsetFactor) + uSunsetFactor * 0.20, 0.0, 1.0)
+    );
+    hazeSrgb = mix(hazeSrgb, vec3(0.05, 0.07, 0.12), uNightFactor * 0.90);
+    hazeLin = pow(max(hazeSrgb, vec3(1e-4)), vec3(2.2)) * mix(1.0, 1.24, step(0.5, uLinearHDR));
+    hazeMix = clamp(hazeT * mix(0.68, 0.82, uSunsetFactor), 0.0, 0.76);
+  }
+  vHaze = vec4(hazeLin, hazeMix);
+
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }
 `;
+}
 
 function buildIRLTreeFrag(cloudShadowChunk) {
     return /* glsl */ `
@@ -129,15 +201,16 @@ uniform float uValleyShadowEnabled;
 
 in vec2  vAtlasUv;
 in vec2  vQuadUv;
-in vec3  vWorldPos;
-in vec3  vBbRight;
-in vec3  vBbFwd;
-in vec3  vTint;
-in float vFlipX;
+flat in vec3  vBbRight;
+flat in vec3  vBbFwd;
+flat in vec3  vTint;
+flat in float vFlipX;
+flat in vec3  vViewDirW;
+flat in vec2  vShadVis;
+flat in vec3  vAlpen;
+flat in vec4  vHaze;
 
 out vec4 fragColor;
-
-${cloudShadowChunk}
 
 void main() {
   if (uDebugMode > 0.5) {
@@ -180,30 +253,12 @@ void main() {
   float bakedAO = clamp(nAo.a, 0.22, 1.0);
   float aoDeep  = pow(bakedAO, 1.35);
 
-  // Dynamic Himalayan Sun/Sky Lighting + Alpine Ridge Shadow + Slanted Cloud Shadow
   vec3 sun = normalize(uSunDir);
-  vec3 toCam = cameraPosition - vWorldPos;
-  float camDist = length(toCam);
-  vec3 V = toCam / max(camDist, 1e-4);
+  vec3 V = vViewDirW;
   float sunUp = smoothstep(-0.04, 0.14, sun.y) * (1.0 - uNightFactor * 0.92);
+  float directVis = vShadVis.x;
+  float canyonAO = vShadVis.y;
 
-  float mtnSunVis = 1.0;
-  float canyonAO = 1.0;
-  if (uValleyShadowEnabled > 0.5) {
-    vec2 vShadUv = (vWorldPos.xz - uValleyShadowBounds.xy) * uValleyShadowBounds.zw;
-    if (vShadUv.x >= 0.0 && vShadUv.x <= 1.0 && vShadUv.y >= 0.0 && vShadUv.y <= 1.0) {
-      vec2 vs = texture(uValleyShadowTex, vShadUv).rg;
-      mtnSunVis = mix(0.08, 1.0, vs.r);
-      canyonAO  = vs.g;
-    }
-  }
-  float shadVis = clamp(uCloudShadowStrength * 1.15, 0.0, 0.95);
-  float cShad = (sun.y > 0.02 && mtnSunVis > 0.09 && shadVis > 0.005)
-    ? roamerCloudShadow(vWorldPos, sun, uCloudAltLow, uTime, uWindDir, uCloudScale, uCloudCover)
-    : 0.0;
-  float directVis = mtnSunVis * (1.0 - cShad * shadVis);
-
-  // Macro vertical crown self-AO: grounds trunk base & darkens lower crown belly while keeping top tufts crisp
   float crownAO = mix(0.68, 1.08, smoothstep(0.06, 0.86, vQuadUv.y))
                 * mix(0.74, 1.0, smoothstep(0.0, 0.14, vQuadUv.y));
 
@@ -212,46 +267,20 @@ void main() {
   float directAO = (0.44 + 0.60 * aoDeep) * crownAO;
   vec3 direct = (albLin * (1.0 / 3.14159265)) * uSunLin * uSunIntensity * (ndl * 0.84 + wrap * 0.10) * sunUp * directVis * directAO;
 
-  // Backlit translucency strictly on thin outer leaves/needles (eliminates flat glow on shaded sides!)
   float bt = clamp(dot(V, -sun), 0.0, 1.0);
   float bt2 = bt * bt;
   float outerLeaf = leafMask * smoothstep(0.35, 0.92, bakedAO);
   vec3 sss = albLin * uSssColor * uSunLin * (0.03 + 0.48 * bt2 * bt2) * uSssStrength * outerLeaf * sunUp * directVis;
 
-  // Calibrated cool alpine sky fill + warm earth bounce (~10:1 sunlit-to-shadow ratio, zero washed-out darks!)
   float upF = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
   vec3 skyDome = (uSkyZenLin * 0.56 + uSkyHorizLin * 0.34) * (0.58 + uHemiIntensity * 0.62);
   vec3 groundLin = mix(vec3(0.16, 0.135, 0.092), vec3(0.22, 0.125, 0.058), uSunsetFactor);
   vec3 skyAmb = mix(groundLin, skyDome, upF) * (1.0 - uNightFactor * 0.86);
   vec3 ambient = max(albLin, vec3(0.006)) * skyAmb * mix(1.0, canyonAO, 0.72) * (0.45 + 0.55 * aoDeep) * crownAO;
 
-  vec3 col = direct + sss + ambient;
-
-  // Distance-only Himalayan Rayleigh scatter (0..95m clear; mountain slopes fade softly into valley air)
-  float airD = max(camDist - 95.0, 0.0);
-  float altThin = mix(1.0, 0.74, smoothstep(60.0, 460.0, vWorldPos.y));
-  float rayK = mix(0.00088, 0.00130, uSunsetFactor);
-  float hazeT = clamp((1.0 - exp(-airD * rayK)) * altThin * smoothstep(95.0, 185.0, camDist), 0.0, 0.76);
-
-  if (uSunsetFactor > 0.005 && vWorldPos.y > 40.0) {
-    float ridgeH = smoothstep(40.0, 300.0, vWorldPos.y);
-    vec3 alpen = mix(uSunColor, uSkyHorizonWarm, 0.55) * ridgeH * uSunsetFactor
-      * (1.0 - uNightFactor * 0.92) * mtnSunVis * (1.0 - cShad * 0.7) * uAlpenglowAmp * 0.28;
-    col += albLin * alpen;
-  }
-  if (hazeT > 0.001) {
-    vec2 dirH = normalize((-toCam).xz + vec2(1e-4));
-    vec2 sunH = normalize(sun.xz + vec2(1e-4));
-    float sunAlign = max(dot(dirH, sunH), 0.0);
-    vec3 coolAir = mix(uSkyHorizon, uSkyMid, 0.34) * vec3(0.96, 0.99, 1.05);
-    vec3 hazeSrgb = mix(
-      coolAir,
-      uSkyHorizonWarm,
-      clamp(pow(max(sunAlign, 1e-4), 1.8) * (0.35 + 0.55 * uSunsetFactor) + uSunsetFactor * 0.20, 0.0, 1.0)
-    );
-    hazeSrgb = mix(hazeSrgb, vec3(0.05, 0.07, 0.12), uNightFactor * 0.90);
-    vec3 hazeLin = pow(max(hazeSrgb, vec3(1e-4)), vec3(2.2)) * mix(1.0, 1.24, step(0.5, uLinearHDR));
-    col = mix(col, hazeLin, clamp(hazeT * mix(0.68, 0.82, uSunsetFactor), 0.0, 0.76));
+  vec3 col = direct + sss + ambient + albLin * vAlpen;
+  if (vHaze.a > 0.001) {
+    col = mix(col, vHaze.rgb, vHaze.a);
   }
 
   fragColor = vec4(max(col, vec3(0.0)), 1.0);
@@ -332,6 +361,7 @@ export async function createKulluIRLForestSystem({
     const sharedSunIntensity = { value: 2.2 };
     const sharedHemiIntensity = { value: 0.45 };
     const sharedDebugMode = { value: 0.0 };
+    const vertSrc = buildIRLTreeVert(cloudShadowChunk);
     const fragSrc = buildIRLTreeFrag(cloudShadowChunk);
 
     const sharedKeys = [
@@ -425,7 +455,7 @@ export async function createKulluIRLForestSystem({
 
         const mat = new THREE.ShaderMaterial({
             glslVersion: THREE.GLSL3,
-            vertexShader: IRL_TREE_VERT,
+            vertexShader: vertSrc,
             fragmentShader: fragSrc,
             uniforms,
             side: THREE.DoubleSide,

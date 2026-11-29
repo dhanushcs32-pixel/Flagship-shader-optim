@@ -101,15 +101,19 @@ export async function initFlagsmithExperiments({
         badge.querySelector('#fs-flush')?.addEventListener('click', () => flushNow());
     }
 
-    function readFlagsAndApply() {
+    let lastStateSig = '';
+    function readFlagsAndApply(force = false) {
         if (sdk && connected) {
             // Evaluates Flagsmith's onboarding flag so the dashboard console unlocks immediately
             sdk.hasFeature('show_demo_button');
             const all = (typeof sdk.getAllFlags === 'function' ? sdk.getAllFlags() : null) || {};
             const flagOrTrue = (name) => (Object.prototype.hasOwnProperty.call(all, name) ? sdk.hasFeature(name) : true);
-            const rawVar = sdk.getValue('valley_render_experience');
-            const variant = (rawVar === 'midday_classic' || rawVar === 'golden_sdf_ultra')
-                ? rawVar
+            const expFlag = typeof sdk.getExperimentFlag === 'function'
+                ? sdk.getExperimentFlag('valley_render_experience')
+                : null;
+            const rawVar = expFlag?.variant ?? expFlag?.value ?? sdk.getValue('valley_render_experience');
+            const variant = (rawVar === 'Control' || rawVar === 'midday_classic')
+                ? 'midday_classic'
                 : 'golden_sdf_ultra';
             currentState = {
                 variant,
@@ -119,6 +123,9 @@ export async function initFlagsmithExperiments({
                 source: 'flagsmith_cloud',
             };
         }
+        const sig = `${currentState.variant}|${currentState.enableSdfBoulders}|${currentState.enableRadianceCascades}|${currentState.enableHalfResClouds}|${currentState.source}`;
+        if (!force && sig === lastStateSig) return;
+        lastStateSig = sig;
         onFlagsChanged?.(currentState);
         renderBadge();
     }
@@ -163,6 +170,7 @@ export async function initFlagsmithExperiments({
                 environmentID: envKey,
                 identity: visitorId,
                 enableAnalytics: true,
+                enableEvents: true,
                 defaultFlags: {
                     valley_render_experience: { enabled: true, value: 'golden_sdf_ultra' },
                     enable_sdf_boulders: { enabled: true },

@@ -10,14 +10,32 @@ const DEFAULT_META = {
     riparian_thicket: { gridSize: 8, centerY: 1.90, radius: 3.4918, height: 3.80 },
 };
 
-const OCTA_VERT = /* glsl */ `
+function buildOctaVert(cloudShadowChunk) {
+    return /* glsl */ `
 precision highp float;
+#define texture2D(s, uv) textureLod(s, uv, 0.0)
 
 in vec4 aInstPosScale; // xyz = ground base pos, w = uniform scale
 in vec4 aInstYawTint;  // x = yaw (rad), yzw = linear RGB tint
 
 uniform float uTime;
+uniform vec3  uSunDir;
 uniform vec2  uWindDir;
+uniform float uCloudAltLow;
+uniform float uCloudScale;
+uniform float uCloudCover;
+uniform float uCloudShadowStrength;
+uniform vec3  uSkyHorizon;
+uniform vec3  uSkyHorizonWarm;
+uniform vec3  uSkyMid;
+uniform vec3  uSunColor;
+uniform float uSunsetFactor;
+uniform float uNightFactor;
+uniform float uLinearHDR;
+uniform float uAlpenglowAmp;
+uniform sampler2D uValleyShadowTex;
+uniform vec4  uValleyShadowBounds;
+uniform float uValleyShadowEnabled;
 uniform float uCenterY;
 uniform float uRadius;
 uniform float uWindAmp;
@@ -25,12 +43,18 @@ uniform float uAspectY;
 
 out vec2  vQuadPos;
 out vec3  vWorldPos;
-out vec3  vViewDirL;
-out vec3  vBbRightL;
-out vec3  vBbUpL;
-out vec3  vTint;
-out float vYaw;
-out float vWorldR;
+flat out vec3  vViewDirL;
+flat out vec3  vBbRightL;
+flat out vec3  vBbUpL;
+flat out vec3  vTint;
+flat out vec2  vYawCS;
+flat out vec3  vViewDirW;
+flat out float vCamDist;
+flat out vec2  vShadVis; // x = directVis, y = canyonAO
+flat out vec3  vAlpen;
+flat out vec4  vHaze;    // rgb = hazeLin, a = hazeMix
+
+${cloudShadowChunk}
 
 void main() {
   float sc = aInstPosScale.w;
@@ -61,16 +85,65 @@ void main() {
   vViewDirL = vec3(cy * viewDirW.x - sy * viewDirW.z, viewDirW.y, sy * viewDirW.x + cy * viewDirW.z);
   vBbRightL = vec3(cy * bbRight.x  - sy * bbRight.z,  bbRight.y,  sy * bbRight.x  + cy * bbRight.z);
   vBbUpL    = vec3(cy * bbUp.x     - sy * bbUp.z,     bbUp.y,     sy * bbUp.x     + cy * bbUp.z);
+  vYawCS    = vec2(cy, sy);
+  vViewDirW = viewDirW;
+  vCamDist  = dist;
+
+  // Hoist valley shadow, cloud shadow, alpenglow & Rayleigh aerial haze once per tree!
+  vec3 sun = normalize(uSunDir);
+  float mtnSunVis = 1.0;
+  float canyonAO = 1.0;
+  if (uValleyShadowEnabled > 0.5) {
+    vec2 vShadUv = (sphereCenter.xz - uValleyShadowBounds.xy) * uValleyShadowBounds.zw;
+    if (vShadUv.x >= 0.0 && vShadUv.x <= 1.0 && vShadUv.y >= 0.0 && vShadUv.y <= 1.0) {
+      vec2 vs = textureLod(uValleyShadowTex, vShadUv, 0.0).rg;
+      mtnSunVis = mix(0.08, 1.0, vs.r);
+      canyonAO  = vs.g;
+    }
+  }
+  float shadVis = clamp(uCloudShadowStrength * 1.15, 0.0, 0.95);
+  float cShad = (sun.y > 0.02 && mtnSunVis > 0.09 && shadVis > 0.005)
+    ? roamerCloudShadow(sphereCenter, sun, uCloudAltLow, uTime, uWindDir, uCloudScale, uCloudCover)
+    : 0.0;
+  vShadVis = vec2(mtnSunVis * (1.0 - cShad * shadVis), canyonAO);
+
+  vAlpen = vec3(0.0);
+  if (uSunsetFactor > 0.005 && sphereCenter.y > 45.0) {
+    float ridgeH = smoothstep(45.0, 310.0, sphereCenter.y);
+    vAlpen = mix(uSunColor, uSkyHorizonWarm, 0.55) * ridgeH * uSunsetFactor
+      * (1.0 - uNightFactor * 0.92) * mtnSunVis * (1.0 - cShad * 0.7) * uAlpenglowAmp * 0.42;
+  }
+
+  float airD = max(dist - 95.0, 0.0);
+  float altThin = mix(1.0, 0.74, smoothstep(60.0, 460.0, sphereCenter.y));
+  float rayK = mix(0.00095, 0.00135, uSunsetFactor);
+  float hazeT = clamp((1.0 - exp(-airD * rayK)) * altThin * smoothstep(95.0, 185.0, dist), 0.0, 0.78);
+  vec3 hazeLin = vec3(0.0);
+  float hazeMix = 0.0;
+  if (hazeT > 0.001) {
+    vec2 dirH = normalize((-toCamW).xz + vec2(1e-4));
+    vec2 sunH = normalize(sun.xz + vec2(1e-4));
+    float sunAlign = max(dot(dirH, sunH), 0.0);
+    vec3 coolAir = mix(uSkyHorizon, uSkyMid, 0.34) * vec3(0.96, 0.99, 1.05);
+    vec3 hazeSrgb = mix(
+      coolAir,
+      uSkyHorizonWarm,
+      clamp(pow(max(sunAlign, 1e-4), 1.8) * (0.35 + 0.55 * uSunsetFactor) + uSunsetFactor * 0.20, 0.0, 1.0)
+    );
+    hazeSrgb = mix(hazeSrgb, vec3(0.05, 0.07, 0.12), uNightFactor * 0.90);
+    hazeLin = pow(max(hazeSrgb, vec3(1e-4)), vec3(2.2)) * mix(1.0, 1.24, step(0.5, uLinearHDR));
+    hazeMix = clamp(hazeT * mix(0.68, 0.82, uSunsetFactor), 0.0, 0.76);
+  }
+  vHaze = vec4(hazeLin, hazeMix);
 
   vQuadPos = position.xy;
   vWorldPos = wp;
   vTint = aInstYawTint.yzw;
-  vYaw = yaw;
-  vWorldR = worldR;
 
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }
 `;
+}
 
 function buildOctaFrag(cloudShadowChunk) {
     return /* glsl */ `
@@ -109,16 +182,20 @@ uniform float uValleyShadowEnabled;
 
 in vec2  vQuadPos;
 in vec3  vWorldPos;
-in vec3  vViewDirL;
-in vec3  vBbRightL;
-in vec3  vBbUpL;
-in vec3  vTint;
-in float vYaw;
-in float vWorldR;
+flat in vec3  vViewDirL;
+flat in vec3  vBbRightL;
+flat in vec3  vBbUpL;
+flat in vec3  vTint;
+flat in vec2  vYawCS;
+flat in vec3  vViewDirW;
+flat in float vCamDist;
+flat in vec2  vShadVis;
+flat in vec3  vAlpen;
+flat in vec4  vHaze;
 
 out vec4 fragColor;
 
-${cloudShadowChunk}
+uniform sampler2D uCloudNoiseTex;
 
 vec3 tileIdxToDir(vec2 idx) {
   vec2 uv = idx * (1.0 / 7.0);
@@ -130,7 +207,7 @@ vec3 tileIdxToDir(vec2 idx) {
   return normalize(vec3(ox, oy, oz));
 }
 
-void sampleOctTile(vec2 idx, vec3 pLocal, vec3 viewDirL, float mipLod, out vec4 alb, out vec3 nrm) {
+void sampleOctTile(vec2 idx, vec3 pLocal, vec3 viewDirL, float mipLod, bool doParallax, out vec4 alb, out vec3 nrm) {
   vec3 tDir = tileIdxToDir(idx);
   vec3 tWorldUp = (tDir.y >= 0.999) ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
   vec3 tRight = normalize(cross(tWorldUp, tDir));
@@ -147,13 +224,14 @@ void sampleOctTile(vec2 idx, vec3 pLocal, vec3 viewDirL, float mipLod, out vec4 
 
   vec2 atlasUv = (idx + clamp(localUv, 0.006, 0.994)) * 0.125;
   vec4 nd0 = textureLod(uNormalDepthAtlas, atlasUv, mipLod);
-  // Gentle depth-parallax refinement along view ray locks adjacent octahedral views cleanly
-  float depthOff = (nd0.a - 0.5) * 0.78;
-  vec3 pRef = pLocal - viewDirL * ((dot(pLocal, tDir) - depthOff) / denom);
-  vec2 refUv = vec2(dot(pRef, tRight), dot(pRef, tUp)) * 0.5 + 0.5;
-  if (refUv.x > 0.002 && refUv.x < 0.998 && refUv.y > 0.002 && refUv.y < 0.998) {
-    atlasUv = (idx + clamp(refUv, 0.006, 0.994)) * 0.125;
-    nd0 = textureLod(uNormalDepthAtlas, atlasUv, mipLod);
+  if (doParallax) {
+    float depthOff = (nd0.a - 0.5) * 0.78;
+    vec3 pRef = pLocal - viewDirL * ((dot(pLocal, tDir) - depthOff) / denom);
+    vec2 refUv = vec2(dot(pRef, tRight), dot(pRef, tUp)) * 0.5 + 0.5;
+    if (refUv.x > 0.002 && refUv.x < 0.998 && refUv.y > 0.002 && refUv.y < 0.998) {
+      atlasUv = (idx + clamp(refUv, 0.006, 0.994)) * 0.125;
+      nd0 = textureLod(uNormalDepthAtlas, atlasUv, mipLod);
+    }
   }
   alb = textureLod(uAlbedoAtlas, atlasUv, mipLod);
   nrm = normalize(nd0.rgb * 2.0 - 1.0);
@@ -203,9 +281,17 @@ void main() {
   vec3 pLocal = vBbRightL * vQuadPos.x + vBbUpL * vQuadPos.y;
   vec4 a0 = vec4(0.0), a1 = vec4(0.0), a2 = vec4(0.0);
   vec3 n0 = vec3(0.0, 1.0, 0.0), n1 = n0, n2 = n0;
-  if (w0 > 0.01) sampleOctTile(t0, pLocal, viewDirL, mipLod, a0, n0);
-  if (w1 > 0.01) sampleOctTile(t1, pLocal, viewDirL, mipLod, a1, n1);
-  if (w2 > 0.01) sampleOctTile(t2, pLocal, viewDirL, mipLod, a2, n2);
+  bool doParallax = (vCamDist < 160.0);
+  if (vCamDist >= 320.0 && uDebugMode < 0.5) {
+    // Distant mountain tier (>320m): single dominant octahedral view (cuts 9 fetches -> 2!)
+    vec2 domT = (w0 >= w1 && w0 >= w2) ? t0 : ((w1 >= w2) ? t1 : t2);
+    sampleOctTile(domT, pLocal, viewDirL, mipLod, false, a0, n0);
+    w0 = 1.0; w1 = 0.0; w2 = 0.0;
+  } else {
+    if (w0 > 0.01) sampleOctTile(t0, pLocal, viewDirL, mipLod, doParallax, a0, n0);
+    if (w1 > 0.01) sampleOctTile(t1, pLocal, viewDirL, mipLod, doParallax, a1, n1);
+    if (w2 > 0.01) sampleOctTile(t2, pLocal, viewDirL, mipLod, doParallax, a2, n2);
+  }
 
   float alpha = a0.a * w0 + a1.a * w1 + a2.a * w2;
   if (uDebugMode > 0.5) {
@@ -235,8 +321,8 @@ void main() {
   albLin = mix(vec3(rawLum), albLin, 0.80) * vTint * mix(0.84, 1.20, tuftN);
 
   vec3 nLocal = normalize((n0 * wa0 + n1 * wa1 + n2 * wa2) / waSum);
-  float cy = cos(vYaw);
-  float sy = sin(vYaw);
+  float cy = vYawCS.x;
+  float sy = vYawCS.y;
   vec3 N = normalize(vec3(cy * nLocal.x + sy * nLocal.z, nLocal.y, -sy * nLocal.x + cy * nLocal.z));
   // Screen-space foliage luminance micro-bump breaks up smooth sphere shading into crisp leaf clusters
   float albLum = dot(albLin, vec3(0.2126, 0.7152, 0.0722));
@@ -246,30 +332,13 @@ void main() {
   vec3 viewUp    = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   N = normalize(N - viewRight * dlx - viewUp * dly);
 
-  // Dynamic Himalayan 7:1 Sun/Sky Lighting + Alpine Ridge Shadow + Slanted Cloud Shadow
+  // Vertex-hoisted shadows, alpenglow & Rayleigh haze -> zero per-pixel cloud/valley fetches!
   vec3 sun = normalize(uSunDir);
-  vec3 toCam = cameraPosition - vWorldPos;
-  float camDist = length(toCam);
-  vec3 V = toCam / max(camDist, 1e-4);
+  vec3 V = vViewDirW;
   float sunUp = smoothstep(-0.04, 0.14, sun.y) * (1.0 - uNightFactor * 0.92);
+  float directVis = vShadVis.x;
+  float canyonAO = vShadVis.y;
 
-  float mtnSunVis = 1.0;
-  float canyonAO = 1.0;
-  if (uValleyShadowEnabled > 0.5) {
-    vec2 vShadUv = (vWorldPos.xz - uValleyShadowBounds.xy) * uValleyShadowBounds.zw;
-    if (vShadUv.x >= 0.0 && vShadUv.x <= 1.0 && vShadUv.y >= 0.0 && vShadUv.y <= 1.0) {
-      vec2 vs = texture(uValleyShadowTex, vShadUv).rg;
-      mtnSunVis = mix(0.08, 1.0, vs.r);
-      canyonAO  = vs.g;
-    }
-  }
-  float shadVis = clamp(uCloudShadowStrength * 1.15, 0.0, 0.95);
-  float cShad = (sun.y > 0.02 && mtnSunVis > 0.09 && shadVis > 0.005)
-    ? roamerCloudShadow(vWorldPos, sun, uCloudAltLow, uTime, uWindDir, uCloudScale, uCloudCover)
-    : 0.0;
-  float directVis = mtnSunVis * (1.0 - cShad * shadVis);
-
-  // Lambertian diffuse + soft wrap + backlit autumn foliage SSS
   float ndl = max(dot(N, sun), 0.0);
   float wrap = clamp((dot(N, sun) + 0.42) / 1.42, 0.0, 1.0);
   vec3 direct = (albLin * (1.0 / 3.14159265)) * uSunLin * uSunIntensity * (ndl * 0.80 + wrap * 0.24) * sunUp * directVis;
@@ -278,40 +347,15 @@ void main() {
   float bt2 = bt * bt;
   vec3 sss = albLin * uSssColor * uSunLin * (0.14 + 0.65 * bt2 * bt2) * uSssStrength * sunUp * directVis;
 
-  // PMREM-matched cool alpine sky fill + warm gravel/leaf bounce (eliminates crushed pitch-black trunks)
   float upF = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
   vec3 skyDome = (uSkyZenLin * 0.48 + uSkyHorizLin * 0.42) * (0.34 + uHemiIntensity * 0.65);
   vec3 groundLin = mix(vec3(0.10, 0.082, 0.056), vec3(0.18, 0.10, 0.052), uSunsetFactor);
   vec3 skyAmb = mix(groundLin, skyDome, upF) * (1.0 - uNightFactor * 0.86);
   vec3 ambient = max(albLin, vec3(0.014)) * skyAmb * mix(1.0, canyonAO, 0.65);
 
-  vec3 col = direct + sss + ambient;
-
-  // Distance-only Himalayan Rayleigh black-level lift (0..95m stays clear; distant ridges recede seamlessly)
-  float airD = max(camDist - 95.0, 0.0);
-  float altThin = mix(1.0, 0.74, smoothstep(60.0, 460.0, vWorldPos.y));
-  float rayK = mix(0.00095, 0.00135, uSunsetFactor);
-  float hazeT = clamp((1.0 - exp(-airD * rayK)) * altThin * smoothstep(95.0, 185.0, camDist), 0.0, 0.78);
-
-  if (uSunsetFactor > 0.005 && vWorldPos.y > 45.0) {
-    float ridgeH = smoothstep(45.0, 310.0, vWorldPos.y);
-    vec3 alpen = mix(uSunColor, uSkyHorizonWarm, 0.55) * ridgeH * uSunsetFactor
-      * (1.0 - uNightFactor * 0.92) * mtnSunVis * (1.0 - cShad * 0.7) * uAlpenglowAmp * 0.42;
-    col += albLin * alpen;
-  }
-  if (hazeT > 0.001) {
-    vec2 dirH = normalize((-toCam).xz + vec2(1e-4));
-    vec2 sunH = normalize(sun.xz + vec2(1e-4));
-    float sunAlign = max(dot(dirH, sunH), 0.0);
-    vec3 coolAir = mix(uSkyHorizon, uSkyMid, 0.34) * vec3(0.96, 0.99, 1.05);
-    vec3 hazeSrgb = mix(
-      coolAir,
-      uSkyHorizonWarm,
-      clamp(pow(max(sunAlign, 1e-4), 1.8) * (0.35 + 0.55 * uSunsetFactor) + uSunsetFactor * 0.20, 0.0, 1.0)
-    );
-    hazeSrgb = mix(hazeSrgb, vec3(0.05, 0.07, 0.12), uNightFactor * 0.90);
-    vec3 hazeLin = pow(max(hazeSrgb, vec3(1e-4)), vec3(2.2)) * mix(1.0, 1.24, step(0.5, uLinearHDR));
-    col = mix(col, hazeLin, clamp(hazeT * mix(0.68, 0.82, uSunsetFactor), 0.0, 0.76));
+  vec3 col = direct + sss + ambient + albLin * vAlpen;
+  if (vHaze.a > 0.001) {
+    col = mix(col, vHaze.rgb, vHaze.a);
   }
 
   if (uDebugMode > 0.5) {
@@ -386,6 +430,7 @@ export async function createOctahedralForestSystem({
     const sharedSunIntensity = { value: 2.2 };
     const sharedHemiIntensity = { value: 0.45 };
     const sharedDebugMode = { value: 0.0 };
+    const vertSrc = buildOctaVert(cloudShadowChunk);
     const fragSrc = buildOctaFrag(cloudShadowChunk);
     const basePlane = new THREE.PlaneGeometry(2, 2);
 
@@ -463,7 +508,7 @@ export async function createOctahedralForestSystem({
 
         const mat = new THREE.ShaderMaterial({
             glslVersion: THREE.GLSL3,
-            vertexShader: OCTA_VERT,
+            vertexShader: vertSrc,
             fragmentShader: fragSrc,
             uniforms,
             side: THREE.DoubleSide,

@@ -382,14 +382,19 @@ function injectNagwainIRLShader(mat, { geoNormTex, splatTex, detailTex, isBackdr
                    float mY = vEroWPos.y;
                    float slope = 1.0 - clamp(geoN.y, 0.0, 1.0);
 
-                   // Crisp 4-tap ground micro-texture (zero satellite blur, fast on iGPU)
+                   // Skip 4 sub-pixel detail fetches on distant Pir Panjal backdrop (900m-2.2km away)
                    vec2 uvRockLo = vec2(vEroWPos.z * 0.012 + vEroWPos.x * 0.008, mY * 0.016);
+                   ${isBackdrop ? `
+                   vec3 rockAlb  = texture2D(uEroCliffAlb, uvRockLo).rgb;
+                   vec3 duffAlb  = rockAlb;
+                   vec2 rnLo     = vec2(0.0);
+                   vec2 rnHi     = vec2(0.0);` : `
                    vec2 uvRockHi = vec2(vEroWPos.z * 0.048 - vEroWPos.x * 0.036, mY * 0.056);
                    vec2 uvFloor  = vEroWPos.xz * 0.055;
                    vec3 rockAlb  = texture2D(uEroCliffAlb, uvRockLo).rgb * 0.56 + texture2D(uEroCliffAlb, uvRockHi).rgb * 0.44;
                    vec3 duffAlb  = texture2D(uEroDuffAlb, uvFloor).rgb;
                    vec2 rnLo     = texture2D(uEroCliffNorm, uvRockLo).rg * 2.0 - 1.0;
-                   vec2 rnHi     = texture2D(uEroCliffNorm, uvRockHi).rg * 2.0 - 1.0;
+                   vec2 rnHi     = texture2D(uEroCliffNorm, uvRockHi).rg * 2.0 - 1.0;` }
 
                    float rLuma = dot(rockAlb, vec3(0.299, 0.587, 0.114));
                    float dLuma = dot(duffAlb, vec3(0.299, 0.587, 0.114));

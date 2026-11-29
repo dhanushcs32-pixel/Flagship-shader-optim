@@ -377,18 +377,21 @@ export function createOpticalBeasRiver({
         float vertDepth = refrHitSky ? 2.2 : max(vWorldPos.y - bedWorldPos.y, 0.0);
 
         vec3 bedLin = refrHitSky ? (uSkyRiverAmbLin * 0.35) : texture2D(uOpaqueColorTex, refrUv).rgb;
-        // 3D world-space animated caustics projected onto the actual submerged riverbed & boulders
-        vec2 caustUv1 = bedWorldPos.xz * 0.38 + vec2(0.0, uTime * 0.42);
-        vec2 caustUv2 = mat2(0.80, 0.60, -0.60, 0.80) * bedWorldPos.xz * 0.46 + vec2(uTime * 0.24, uTime * 0.56);
-        float cA = texture2D(uWaterNormTex, caustUv1).a;
-        float cB = texture2D(uWaterNormTex, caustUv2).a;
-        float cBase = max(1.0 - abs(cA - cB) * 2.65, 0.0);
-        float c2 = cBase * cBase;
-        float caustic = (c2 * c2)
-                      * smoothstep(0.02, 0.16, vertDepth)
-                      * (1.0 - smoothstep(0.35, 2.4, vertDepth))
-                      * (1.0 - distAA * 0.80);
-        bedLin += uSunLin * caustic * 1.10 * sunUp * directVis;
+        // 3D world-space animated caustics (skipped on deep channels, shade, night & distant water!)
+        float sunVis = sunUp * directVis;
+        if (vertDepth > 0.02 && vertDepth < 2.4 && distAA < 0.95 && sunVis > 0.01) {
+          vec2 caustUv1 = bedWorldPos.xz * 0.38 + vec2(0.0, uTime * 0.42);
+          vec2 caustUv2 = mat2(0.80, 0.60, -0.60, 0.80) * bedWorldPos.xz * 0.46 + vec2(uTime * 0.24, uTime * 0.56);
+          float cA = texture2D(uWaterNormTex, caustUv1).a;
+          float cB = texture2D(uWaterNormTex, caustUv2).a;
+          float cBase = max(1.0 - abs(cA - cB) * 2.65, 0.0);
+          float c2 = cBase * cBase;
+          float caustic = (c2 * c2)
+                        * smoothstep(0.02, 0.16, vertDepth)
+                        * (1.0 - smoothstep(0.35, 2.4, vertDepth))
+                        * (1.0 - distAA * 0.80);
+          bedLin += uSunLin * caustic * 1.10 * sunVis;
+        }
 
         // Moody realistic dark Himalayan Beas River optics (dark wet cobble shallows -> deep slate-emerald channel!)
         float optPath = min(waterRayLen, vertDepth * 2.35 + 0.08);
@@ -526,8 +529,14 @@ export function createOpticalBeasRiver({
     let reflScanCountdown = 0;
 
     return {
+        mesh: riverObj.mesh,
         material: riverMat,
         reflRT,
+        isVisible(mainCamera) {
+            projScreenMatrix.multiplyMatrices(mainCamera.projectionMatrix, mainCamera.matrixWorldInverse);
+            frustum.setFromProjectionMatrix(projScreenMatrix);
+            return frustum.intersectsBox(riverBounds);
+        },
         setOpaqueTextures(colorTex, depthTex, invW, invH, near, far) {
             riverMat.uniforms.uOpaqueColorTex.value = colorTex;
             riverMat.uniforms.uOpaqueDepthTex.value = depthTex;

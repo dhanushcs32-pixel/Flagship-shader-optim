@@ -87,6 +87,7 @@ export function createCloudFieldUniforms() {
     uCloudShadowTint: { value: new THREE.Vector3(0.32, 0.38, 0.50) },
     uLinearHDR:       { value: 0.0 },
     uFrameIndex:      { value: 0.0 },
+    uFrameJitter:     { value: 0.0 },
     // CPU-precomputed per-frame cloud weather & linearized palette constants (exact, zero GPU uniform ALU)
     uCloudPre0:       { value: new THREE.Vector4() }, // (uvScale, windOff.x, windOff.y, lowPresFade)
     uCloudPre1:       { value: new THREE.Vector4() }, // (drift2.x, drift2.y, loBase, cumLowFlag)
@@ -110,6 +111,7 @@ export function createCloudFieldUniforms() {
 
 export function syncCloudPrecompute(U) {
   if (!U?.uCloudPre0) return;
+  if (U.uFrameJitter) U.uFrameJitter.value = 0.61803398875 * ((U.uFrameIndex?.value || 0) % 64);
   const dyn = U.uCloudDynamics.value;
   const sizeScale = dyn.x > 0.01 ? dyn.x : 1.0;
   const lifeSpeed = dyn.y > 0.00001 ? dyn.y : 0.0006;

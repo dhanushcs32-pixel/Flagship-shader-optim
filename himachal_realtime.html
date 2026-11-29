@@ -491,8 +491,8 @@
     /**
      * 2A. Per-Pixel Voronoi Himalayan Dry-Stacked Stone & Cobble Wall (Zero cartoon outlines)
      */
-    function createRiverStoneWallTextures() {
-      const w = 512, h = 512;
+    function createRiverStoneWallTextures(size = 512) {
+      const w = size, h = size;
       const cAlb = document.createElement('canvas'); cAlb.width = w; cAlb.height = h;
       const cBmp = document.createElement('canvas'); cBmp.width = w; cBmp.height = h;
       const cRgh = document.createElement('canvas'); cRgh.width = w; cRgh.height = h;
@@ -866,8 +866,8 @@
     /**
      * 2D. Per-Pixel Synthesized Ash-Grey Himalayan Poplar Bark (Seamless Interlocking Plates + Micro-Grain, zero vector dashes)
      */
-    function createPoplarBarkTextures() {
-      const w = 512, h = 512;
+    function createPoplarBarkTextures(size = 512) {
+      const w = size, h = size;
       const cAlb = document.createElement('canvas'); cAlb.width = w; cAlb.height = h;
       const cBmp = document.createElement('canvas'); cBmp.width = w; cBmp.height = h;
       const cRgh = document.createElement('canvas'); cRgh.width = w; cRgh.height = h;
@@ -958,7 +958,20 @@
     /**
      * 2E. High-Res 1024x1024 Dense Packed Dried Autumn Leaf-Litter Carpet (Zero bare-mud gaps, 8 crumpled leaf sprites + PBR roughness)
      */
-    function createAutumnGroundTextures() {
+    function createAutumnGroundTextures(fastPlaceholder = false) {
+      if (fastPlaceholder) {
+        const s = 64;
+        const ca = document.createElement('canvas'); ca.width = s; ca.height = s;
+        const cb = document.createElement('canvas'); cb.width = s; cb.height = s;
+        const cr = document.createElement('canvas'); cr.width = s; cr.height = s;
+        const xa = ca.getContext('2d'); xa.fillStyle = '#8b7458'; xa.fillRect(0, 0, s, s);
+        const xb = cb.getContext('2d'); xb.fillStyle = '#808080'; xb.fillRect(0, 0, s, s);
+        const xr = cr.getContext('2d'); xr.fillStyle = '#dcdcdc'; xr.fillRect(0, 0, s, s);
+        return {
+          map: makeTexture(ca, 18, 38, true), bumpMap: makeTexture(cb, 18, 38, false),
+          normalMap: heightCanvasToNormalTexture(cb, 1.0, 18, 38), roughnessMap: makeTexture(cr, 18, 38, false),
+        };
+      }
       const w = 1024, h = 1024;
       const cAlb = document.createElement('canvas'); cAlb.width = w; cAlb.height = h;
       const cBmp = document.createElement('canvas'); cBmp.width = w; cBmp.height = h;
@@ -2191,9 +2204,10 @@
     // 4. SCENE, RENDERER, LIGHTING & SKY DOME (PHASE 1 DAYLIGHT REFERENCE)
     // =========================================================================
     const canvas = document.getElementById('viewport');
+    const ULTRA_HDR_BOOT = true;
     const renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: false,
       powerPreference: 'high-performance',
     });
     const calcOptimalDPR = () => {
@@ -2326,12 +2340,12 @@
     // const skyDome = buildSkyDome();
 
     // Generate shared PBR procedural texture sets once
-    const texStoneWall = createRiverStoneWallTextures();
+    const texStoneWall = createRiverStoneWallTextures(ULTRA_HDR_BOOT ? 128 : 512);
     const texRiverBoulder = createRiverBoulderTextures();
     const texPlank = createWeatheredPlankTextures();
     const texDarkWood = createDarkTimberTextures();
-    const texBark = createPoplarBarkTextures();
-    const texAutumnGround = createAutumnGroundTextures();
+    const texBark = createPoplarBarkTextures(ULTRA_HDR_BOOT ? 128 : 512);
+    const texAutumnGround = createAutumnGroundTextures(ULTRA_HDR_BOOT);
     const texSingleLeaf = createSingleLeafTexture();
     const texRoofDark = createCorrugatedRoofTextures('#3c3533', '#231f1e', '#584f4c');
     const texRoofPink = createCorrugatedRoofTextures('#d98fa3', '#b36b80', '#efb0c2');
@@ -2619,7 +2633,7 @@
       // -----------------------------------------------------------------------
       // 1) WEST KULLU HIMALAYAN MASSIF (Wide 120m valley setback + 960m deep multi-layered folded wall)
       // -----------------------------------------------------------------------
-      const segX = 168, segZ = 200;
+      const segX = ULTRA_HDR_BOOT ? 48 : 168, segZ = ULTRA_HDR_BOOT ? 56 : 200;
       const cols = segX + 1, rows = segZ + 1;
       const wDepth = 960.0;
       const zMin = -360, zMax = 520;
@@ -2673,7 +2687,7 @@
       // -----------------------------------------------------------------------
       // 2) EAST KULLU HIMALAYAN MASSIF & SOUTH-EAST RIVER-BEND SPUR (Eliminates blank other-side hills! 1 Draw Call)
       // -----------------------------------------------------------------------
-      const eSegX = 128, eSegZ = 160;
+      const eSegX = ULTRA_HDR_BOOT ? 40 : 128, eSegZ = ULTRA_HDR_BOOT ? 48 : 160;
       const eCols = eSegX + 1, eRows = eSegZ + 1;
       const eDepth = 840.0;
       const ezMin = -420, ezMax = 520;
@@ -2727,7 +2741,7 @@
       // -----------------------------------------------------------------------
       // 3) DISTANT SNOW-STREAKED PIR PANJAL / GREAT HIMALAYAN BACKDROP (Peeking majestically above West Kullu crest)
       // -----------------------------------------------------------------------
-      const bSegX = 92, bSegZ = 120;
+      const bSegX = ULTRA_HDR_BOOT ? 32 : 92, bSegZ = ULTRA_HDR_BOOT ? 40 : 120;
       const bCols = bSegX + 1, bRows = bSegZ + 1;
       const bxMin = -1960, bxMax = -920;
       const bzMin = -780, bzMax = 720;
@@ -3757,6 +3771,7 @@
       const rampMesh = new THREE.Mesh(mergeGeometriesSimple(rampPlanks), plankMat);
       rampMesh.castShadow = true;
       rampMesh.receiveShadow = true;
+      rampMesh.userData.skipReflection = true;
       boardwalkGroup.add(rampMesh);
 
       // 6C. Substructure: Longitudinal Stringer Beams + Vertical Support Stilts every 2.2m
@@ -3775,6 +3790,7 @@
       const stringerInst = new THREE.InstancedMesh(unitBox, subMat, numBays * 2);
       stringerInst.castShadow = true;
       stringerInst.receiveShadow = true;
+      stringerInst.userData.skipReflection = true;
 
       const matTmp = new THREE.Matrix4();
       let sIdx = 0;
@@ -3799,6 +3815,7 @@
       const stiltInst = new THREE.InstancedMesh(stiltGeo, subMat, stiltRows * 2);
       stiltInst.castShadow = true;
       stiltInst.receiveShadow = true;
+      stiltInst.userData.skipReflection = true;
       let stIdx = 0;
       for (let i = 0; i < stiltRows; i++) {
         const z = lerp(zStart + 0.3, zEnd - 0.3, i / (stiltRows - 1));
@@ -3838,6 +3855,7 @@
       const postInst = new THREE.InstancedMesh(postGeo, railMat, postCountPerSide * 2);
       postInst.castShadow = true;
       postInst.receiveShadow = true;
+      postInst.userData.skipReflection = true;
 
       let pIdx = 0;
       for (let i = 0; i < postCountPerSide; i++) {
@@ -3865,6 +3883,7 @@
       const railBarInst = new THREE.InstancedMesh(unitBox, railMat, railBarsTotal);
       railBarInst.castShadow = true;
       railBarInst.receiveShadow = true;
+      railBarInst.userData.skipReflection = true;
 
       let rbIdx = 0;
       const pA = new THREE.Vector3();
@@ -5167,6 +5186,7 @@
       const mesh = new THREE.Mesh(mergeGeometriesSimple(logGeos), woodMat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      mesh.userData.skipReflection = true;
       scene.add(mesh);
     }
     buildDriftwoodAndBranches();
@@ -5369,7 +5389,7 @@
       inst.instanceColor.needsUpdate = true;
       scene.add(inst);
     }
-    buildTrailLeafLitterCarpet();
+    if (!ULTRA_HDR_BOOT) buildTrailLeafLitterCarpet();
 
     function buildFallingLeaves() {
       const rand = mulberry32(90517);
@@ -5378,64 +5398,49 @@
         map: texSingleLeaf,
         alphaTest: 0.32,
         color: 0xffffff,
+        vertexColors: true,
         roughness: 0.76,
         metalness: 0.0,
         side: THREE.DoubleSide,
       });
       mat.userData.pbrSlot = 'leaf_cutout';
-      const inst = new THREE.InstancedMesh(cuppedLeafGeo, mat, count);
+      mat.userData.roamerFallingLeaf = true;
+
+      const instGeo = new THREE.InstancedBufferGeometry();
+      instGeo.index = cuppedLeafGeo.index;
+      instGeo.attributes.position = cuppedLeafGeo.attributes.position;
+      instGeo.attributes.normal = cuppedLeafGeo.attributes.normal;
+      instGeo.attributes.uv = cuppedLeafGeo.attributes.uv;
+
+      const leafSeed = new Float32Array(count * 4);
+      const leafParam = new Float32Array(count * 3);
+      const leafCol = new Float32Array(count * 3);
       const col = new THREE.Color();
-      inst.userData.skipReflection = true;
       const leafPal = [0xf0d672, 0xdcb04a, 0xc7893c, 0xe4c462];
-      const particles = [];
 
       for (let i = 0; i < count; i++) {
         const z = lerp(-20.0, 41.0, rand());
         const x = boardwalkCenterX(z) + lerp(-5.5, 5.2, rand());
-        particles.push({
-          x,
-          y: lerp(1.8, 17.5, rand()),
-          z,
-          vy: lerp(0.32, 0.72, rand()),
-          phase: rand() * Math.PI * 2,
-          spin: lerp(1.1, 2.8, rand()) * (rand() < 0.5 ? -1 : 1),
-          sc: lerp(0.95, 1.55, rand()),
-        });
+        leafSeed[i * 4]     = x;
+        leafSeed[i * 4 + 1] = lerp(1.8, 17.5, rand());
+        leafSeed[i * 4 + 2] = z;
+        leafSeed[i * 4 + 3] = rand() * Math.PI * 2;
+        leafParam[i * 3]     = lerp(0.32, 0.72, rand());
+        leafParam[i * 3 + 1] = lerp(1.1, 2.8, rand()) * (rand() < 0.5 ? -1 : 1);
+        leafParam[i * 3 + 2] = lerp(0.95, 1.55, rand());
         col.setHex(leafPal[Math.floor(rand() * leafPal.length)]);
-        inst.setColorAt(i, col);
+        leafCol[i * 3] = col.r; leafCol[i * 3 + 1] = col.g; leafCol[i * 3 + 2] = col.b;
       }
-      inst.instanceColor.needsUpdate = true;
-      scene.add(inst);
+      instGeo.setAttribute('aLeafSeed', new THREE.InstancedBufferAttribute(leafSeed, 4));
+      instGeo.setAttribute('aLeafParam', new THREE.InstancedBufferAttribute(leafParam, 3));
+      instGeo.setAttribute('color', new THREE.InstancedBufferAttribute(leafCol, 3));
+      instGeo.instanceCount = count;
 
-      const dummy = new THREE.Object3D();
-      return {
-        mesh: inst,
-        update(t, dt, windDir) {
-          const wx = windDir ? windDir.x * 26.0 : 0.45;
-          const wz = windDir ? windDir.y * 26.0 : 0.20;
-          for (let i = 0; i < count; i++) {
-            const p = particles[i];
-            p.y -= p.vy * dt;
-            p.x += (wx + Math.sin(t * 1.4 + p.phase) * 0.42) * dt;
-            p.z += (wz + Math.cos(t * 1.15 + p.phase) * 0.36) * dt;
-            if (p.y < 1.35 || p.z < -23.0 || p.z > 43.0 || p.x < -9.0 || p.x > 8.5) {
-              p.z = lerp(-18.0, 40.0, (p.phase / (Math.PI * 2) + t * 0.07) % 1);
-              p.x = boardwalkCenterX(p.z) + Math.sin(p.phase * 3.1 + t) * 4.4;
-              p.y = 14.5 + (i % 5) * 1.1;
-            }
-            dummy.position.set(p.x, p.y, p.z);
-            dummy.rotation.set(
-              Math.sin(t * 1.9 + p.phase) * 0.9,
-              t * p.spin + p.phase,
-              Math.cos(t * 1.6 + p.phase) * 0.85
-            );
-            dummy.scale.setScalar(p.sc);
-            dummy.updateMatrix();
-            inst.setMatrixAt(i, dummy.matrix);
-          }
-          inst.instanceMatrix.needsUpdate = true;
-        },
-      };
+      const mesh = new THREE.Mesh(instGeo, mat);
+      mesh.frustumCulled = false;
+      mesh.userData.skipReflection = true;
+      scene.add(mesh);
+      return { mesh, update() {} };
     }
     const fallingLeaves = buildFallingLeaves();
 
@@ -5450,7 +5455,7 @@
       bounceLight,
       twilightLight,
       duskEmissiveMaterials,
-      ultraHDR: true,
+      ultraHDR: ULTRA_HDR_BOOT,
       sampleValleyY: sampleFullValleyY,
       valleyGroup,
       forestRefs,
