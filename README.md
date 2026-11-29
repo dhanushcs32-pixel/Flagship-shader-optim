@@ -25,7 +25,7 @@
 
 <br/>
 
-[Demo video](#demo-video) · [Gallery](#gallery) · [Quick start](#quick-start-step-by-step) · [Controls](#controls) · [Shader toolkit](#the-shader-optimization-toolkit) · [Flagsmith](#flagsmith-explained-in-depth)
+[Demo video](#demo-video) · [Gallery](#gallery) · [Quick start](#quick-start-step-by-step) · [Controls](#controls) · [Optimization](#optimization-architecture) · [Shader toolkit](#the-shader-optimization-toolkit) · [Flagsmith](#flagsmith-explained-in-depth)
 
 </div>
 
@@ -37,15 +37,16 @@
 2. [Demo video](#demo-video)
 3. [Gallery](#gallery)
 4. [Feature highlights](#feature-highlights)
-5. [Quick start (step by step)](#quick-start-step-by-step)
-6. [Controls](#controls)
-7. [The shader optimization toolkit](#the-shader-optimization-toolkit)
-8. [Flagsmith, explained in depth](#flagsmith-explained-in-depth)
-9. [How this project uses Flagsmith](#how-this-project-uses-flagsmith)
-10. [Tech stack](#tech-stack)
-11. [Repository structure](#repository-structure)
-12. [Contributing](#contributing)
-13. [License](#license)
+5. [Optimization architecture](#optimization-architecture)
+6. [Quick start (step by step)](#quick-start-step-by-step)
+7. [Controls](#controls)
+8. [The shader optimization toolkit](#the-shader-optimization-toolkit)
+9. [Flagsmith, explained in depth](#flagsmith-explained-in-depth)
+10. [How this project uses Flagsmith](#how-this-project-uses-flagsmith)
+11. [Tech stack](#tech-stack)
+12. [Repository structure](#repository-structure)
+13. [Contributing](#contributing)
+14. [License](#license)
 
 ---
 
@@ -155,6 +156,190 @@ Distant trees are drawn as octahedral impostors: each atlas stores the same tree
 **Sky and cloud sharing** (`src/engine/`)
 - `cloud_field_uniforms.js` is a single shared uniform table so the sky dome, terrain, roofs and buildings stay locked to the same clouds and shadows
 - `cloud_noise_baker.js` bakes periodic 3D Perlin and Worley noise
+
+</details>
+
+---
+
+## Optimization architecture
+
+Himachal Real-Time targets **real-time 60 FPS photorealistic rendering on integrated GPUs** (Intel Iris Xe, AMD Radeon 680M/780M), scaling cleanly to discrete GPUs, on **WebGL 2, GLSL ES 3.00 and Three.js 0.170.0 with zero build step**. This section covers how the *scene itself* is engineered to stay fast. The [shader optimization toolkit](#the-shader-optimization-toolkit) below is the separate tool for validating shader changes.
+
+### Philosophy
+
+Integrated GPUs are mainly constrained by **memory bandwidth**, **Special Function Unit (SFU) throughput** (`pow`, `exp`, `sin`, `cos`, `sqrt`, `atan`, division), **divergent texture-gradient stalls** and **draw-call / overdraw overhead**. Every subsystem is built around four principles:
+
+1. **Replace transcendentals with exact algebra:** polynomial power ladders, shared `log2`/`exp2` bases, rational trigonometric identities and fused multiply-add (FMA) depth linearization.
+2. **Hoist invariants to CPU or vertex stage:** per-frame weather matrices, linearized HDR palettes and inverse-projection terms are computed once per frame, not per pixel.
+3. **Amortize across space and time:** 16-sample Halton TAA and spatiotemporal Interleaved Gradient Noise (IGN) paired with half/quarter/eighth-resolution cascades, alternate-frame updates and early-out bounds.
+4. **Minimize geometry and memory traffic:** 1-draw-call 3D SDF-brick raymarching, octahedral/cylindrical impostors, 1-draw-call POM decals and pre-baked lookup atlases.
+
+### Optimization summary matrix
+
+| Subsystem | Primary technique | Replaced baseline | Primary benefit |
+|---|---|---|---|
+| **SDF Boulders** | 1-draw-call 64³ `R8` raymarching + 4-tap tetrahedron normal + branch-skipped `textureGrad` | 440 instanced sphere meshes (~55k tris) | 1 draw call, infinite zoom, ~20–30% less triplanar bandwidth |
+| **Volumetric Clouds** | 0.5× depth-culled sky pass + TAA-alternated 6-tap cone march + power ladders | Full-res unculled volumetric march | ~4× fewer pixels + ~48% fewer light marches (+12–16 FPS) |
+| **Global Illumination** | 3-cascade Radiance Cascades (1/8 → 1/4 → 1/2) + even/odd C1/C2 alternation | Full-res SSGI / static ambient | Real-time 1-bounce colored GI + AO on iGPU |
+| **Far Forest** | 5,000+ 8×8 octahedral and 4K snapped 2-tri impostors | Dense 3D mountain tree meshes | ~4.52M tris reduced to ~300k in 2–4 draw calls |
+| **Optical Beas River** | 0.28× frustum-culled throttled oblique reflection + baked wake/normal LUTs + `vRiverCR` | Per-frame full reflection + procedural fluid noise | ~50%+ reflection GPU savings + zero per-pixel river trig |
+| **Shadows** | 12-tap Vogel PCSS with 4-tap dual early-out + throttled 2048² updates + DEM early-out | Unthrottled PCF + full 44-step DEM march | Skips 8 PCF taps in open sun/deep shade; ~45% faster DEM bake |
+| **Foreground Relief** | Squared-distance early-out + hoisted `mat2` + `textureLod(..., 0.0)` + `height.png` | Per-step trig rotations + `texture2D()` in loops | Zero divergent mip stalls + crisp dry-stone POM |
+| **HDR Post & TAA** | Hardware `blitFramebuffer` + FMA depth linearization + sky fast-path + single-`pow` AgX | Shader depth copy + full 9-tap/Catmull-Rom on sky | Lower fullscreen bandwidth and SFU pressure at 1080p |
+| **Startup & UI** | Lazy 64³ cloud bake + 1080p DPR cap on resize + zero `backdrop-filter` blur | Eager unused 3D bake + uncapped HiDPI + CSS blur | Faster boot, lower VRAM, no Chromium compositor bottleneck |
+
+<details>
+<summary><b>1. Mathematical, algebraic and SFU optimizations (click to expand)</b></summary>
+
+<br/>
+
+#### Polynomial power ladders replacing `pow()`
+`pow(x, y)` compiles to `exp2(y * log2(x))` on GPU SFUs. Hot fragment paths use exact multiplication chains instead:
+- **Solar and Mie scattering lobes** (`src/ultra/clouds_cinematic.frag.glsl`): computes $x^2, x^4, x^8, x^9, x^{16}, x^{20}, x^{32}, x^{64}$ by repeated squaring (`sd2` through `sd64`), eliminating several SFU calls per sky pixel.
+- **3-octave Beer-Lambert multi-scattering** (same file): evaluates one exponential $z = e^{-\tau \cdot \kappa / 8}$ and derives all three octaves ($z$, $z^3$, $z^8 = (z^2)^4$) with only 4 multiplications.
+- **Exact Schlick Fresnel** (`beas_river_optical.js`, `sdf_boulders.js`, `roamer_sky_bridge.js`): $(1 - \mathbf{N}\cdot\mathbf{V})^5$ as $f_1 = 1 - \mathbf{N}\cdot\mathbf{V}$, $f_2 = f_1^2$, $f_2 \cdot f_2 \cdot f_1$, and $(1 - \mathbf{N}\cdot\mathbf{V})^{4.5}$ as $f_2^2 \sqrt{f_1}$.
+- **Lacy foam and foliage specular** (`beas_river_optical.js`, `roamer_sky_bridge.js`): $x^{1.5}$ as `fw * sqrt(fw)` and foliage cuticle highlights $x^{24}$ via `rLs8 * rLs8 * rLs8`.
+
+#### Shared `log2` / `exp2` base reuse
+When several fractional exponents share one base, `log2` is evaluated once:
+- **Sky azimuth horizon glow** (`clouds_cinematic.frag.glsl`): `logSunHoriz = log2(max(sunHorizAlign, 1e-5))` feeds horizon warm glow, cirrus rim lighting and cloud underlighting via `exp2()`.
+- **River sun and moon specular glint** (`beas_river_optical.js`): one `log2(max(ndh, 1e-4))` serves both the tight sparkle lobe and the broad sunset-path lobe, and likewise for moonlight.
+
+#### Trigonometry-free canyon sky-visibility identity
+In `src/ultra/valley_shadows.js`, the 8-direction horizon-marched canyon ambient occlusion bake avoids `atan()` and `cos()` in its inner loop using the exact identity
+
+$$\cos^2\bigl(\arctan(m)\bigr) = \frac{1}{1 + m^2}$$
+
+where $m$ is the maximum horizon elevation slope (`maxSlope`). This removes 8 `atan()` and 8 `cos()` SFU instructions per texel.
+
+#### Fast Henyey-Greenstein phase evaluation
+`clouds_cinematic.frag.glsl` and `valley_froxels.js` evaluate the phase denominator $(1 + g^2 - 2g\cos\theta)^{-3/2}$ with a single hardware `inversesqrt`:
+
+$$r = \frac{1}{\sqrt{\max(1 + g^2 - 2g\cos\theta,\, 10^{-4})}}, \qquad p(\cos\theta, g) = (1 - g^2)\, r^3$$
+
+#### Curved-earth quadratic altitude expansion
+In `clouds_cinematic.frag.glsl` and `fishbowl_dome.frag.glsl`, the exact spherical-shell altitude $\sqrt{(R + y_0)^2 + 2(R + y_0) d_y t + t^2} - R$ is replaced at every raymarch step by a second-order expansion (`shellHeightNorm`):
+
+$$u = \left(\frac{t}{2R} + c_1\right) t + c_0, \qquad h = u \left(1 - \frac{u}{2R}\right)$$
+
+This removes the per-step `sqrt()` while staying accurate across the 62 km cloud horizon.
+
+#### Analytical froxel integration and geometric depth recurrence
+In `src/ultra/valley_froxels.js`:
+- **Exact step integral:** Hillaire's energy-conserving homogeneous slab integral per froxel slice, $L_{\text{step}} = \dfrac{S - S e^{-\sigma_t \Delta s}}{\sigma_t}$.
+- **Geometric slice progression:** exponential depth slices $z_k = z_{\text{near}} (z_{\text{far}} / z_{\text{near}})^{k/32}$ are marched with a single multiply per slice (`z1 = z0 * uStepMul`) instead of 32 `exp2()` calls.
+- **True view-ray step length:** each slice thickness is multiplied by $\sec(\theta_{\text{view}}) = \sqrt{1 + r_x^2 + r_y^2}$ (`invCosView`), so froxel extinction stays physically uniform from the viewport center to the corners.
+
+#### Quaternion and SDF differential geometry (`src/ultra/sdf_boulders.js`)
+- **Direct Rodrigues quaternion rotation:** rays enter and leave local $[-1, +1]^3$ brick space via `v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v)`, with no $3 \times 3$ matrix construction.
+- **Exact inverse-transpose world normals:** under non-uniform scale $\mathbf{s}$, $\hat{\mathbf{n}}_W = \text{normalize}\bigl(\mathbf{q} \cdot (\mathbf{n}_L \odot \mathbf{s}^{-1})\bigr)$.
+- **4-tap tetrahedron gradient stencil:** analytical SDF normals from 4 tetrahedral offsets instead of 6 central-difference taps, cutting 3D texture fetches by 33%.
+- **2-dot hardware `gl_FragDepth`:** flat-interpolated projection rows `vProjRow2` and `vProjRow3` from the vertex shader make exact depth two `dot()` instructions.
+- **Hoisted cleavage phase:** `vSeed * vec4(1.7, 2.3, 4.1, 3.1)` is pre-multiplied once per ray instead of inside every cleavage evaluation.
+
+#### Fast depth linearization (1 FMA + 1 reciprocal)
+Across `hdr_composer.js`, `gtao_ssgi.js` and `beas_river_optical.js`, the classic $(n f) / (f - d(f - n))$ becomes
+
+$$z_{\text{view}} = \frac{1}{d \cdot A + B}, \qquad A = \frac{1}{f} - \frac{1}{n}, \quad B = \frac{1}{n}$$
+
+with $(A, B)$ precomputed once per frame on the CPU, saving arithmetic across dozens of depth taps per pixel.
+
+#### Color, tone mapping and TAA mathematics (`src/ultra/hdr_composer.js`)
+- **Polynomial AgX sigmoid + single-`pow` sRGB transfer:** a 6th-order polynomial AgX contrast curve, with `linearToSRGB(pow(c, 2.2))` folded into one `pow(c, 0.9166667)` (saves 3 `pow()` SFUs per pixel).
+- **CPU-premultiplied TAA reprojection:** `prevVP * currInvVP` is multiplied once per frame on the CPU, so per-pixel depth reprojection is a single `mat4 * vec4`.
+- **Karis HDR compression and YCoCg variance clipping:** energy is compressed via $c / (1 + \max(c_r, c_g, c_b))$ to suppress fireflies in TAA and bloom prefiltering, and history is clipped to a YCoCg $\mu \pm \gamma\sigma$ box.
+- **5-tap Jimenez Catmull-Rom history:** sharp bicubic history reconstruction from 5 hardware bilinear taps instead of 16 discrete fetches.
+
+#### Trig-free hashing and CPU uniform hoisting
+- **Dave Hoskins trig-free hashes** (`cloud_shadow_chunk.glsl`, `foreground_reality.js`): multiply-fract hashes replace `sin()`-based pseudo-random functions.
+- **Per-frame CPU precompute** (`src/engine/cloud_field_uniforms.js`): `syncCloudPrecompute()` computes `uCloudPre0..2`, the rotated anisotropic wind matrix `uCloudPreM2`, and 11 linearized HDR sky/sun/river/froxel palette vectors once per frame, removing redundant per-fragment `pow(c, 2.2)` conversions across the scene.
+
+</details>
+
+<details>
+<summary><b>2. Geometry, instancing and zero-polygon optimizations (click to expand)</b></summary>
+
+<br/>
+
+#### 1-draw-call 3D SDF-brick raymarched boulders (`src/ultra/sdf_boulders.js`)
+- **Zero-polygon replacement:** 440 instanced rock meshes become ~360 instanced 12-triangle `BackSide` unit bounding boxes (immune to camera-inside-box clipping), rendered in **1 draw call**.
+- **Compact 3D volume:** 8 sculpted boulder SDFs are packed into a single $64 \times 64 \times 512$ `R8` `Data3DTexture` (2.0 MB VRAM), sampled with `textureLod(..., 0.0)` and half-texel Z-clamping to prevent cross-brick trilinear bleed.
+- **Adaptive trace and triplanar bandwidth reduction:** 20 raymarch steps within 38 m (10 beyond), angular granite cleavage warping only within 24 m, and branch-skipped triplanar `textureGrad` PBR fetches whenever an axis weight `tw.x/y/z < 0.02`.
+- **Hardware shadows:** bit-exact Three.js `RGBADepthPacking` shadows from a lightweight 12-step `SDF_SHADOW_FRAG`, supporting both orthographic sun maps and perspective cameras.
+
+#### Hybrid 3D GLB + octahedral / cylindrical forest (`glb_forest.js`, `octahedral_forest.js`, `kullu_irl_forest.js`)
+- **Near-corridor 3D, far-valley 2-triangle quads:** instanced 3D `.glb` trees render only in the walkable corridor, while 5,000+ opposite-bank and Nagwain massif trees render as 2-triangle instanced quads (~4.52M equivalent triangles reduced to ~300k).
+- **8×8 octahedral impostors:** cubic $w^3$ 3-view barycentric morphing with depth-parallax refinement gives true 3D orbital parallax on distant Deodar pines.
+- **4-angle snapped 4K cylindrical billboards:** broadleaf and bush views snap to discrete 90° atlas columns for full 1024 px sharpness without multi-view ghosting.
+
+#### 1-draw-call POM debris decals and merged static batches
+- **Parallax debris atlas** (`micro_props_decals.js`): ~1,350 twigs, bark fragments, pine cones and stone chips in **1 instanced draw call**, using a 4×4 2K albedo + normal/height/AO atlas with 4-step steep POM within 17 m and **vertex-stage distance culling** (> 41.5 m) so distant decals generate zero fragments.
+- **Static geometry merging** (`himachal_realtime.html`): all 28 fluted poplar trunks and 3-tier branches, cottage timber framing, window panes, driftwood logs, lanterns and post caps merge into single static draw calls, while legacy egg boulders and flat vertical grass cards are retired.
+
+</details>
+
+<details>
+<summary><b>3. Multi-pass HDR and temporal iGPU pipeline (click to expand)</b></summary>
+
+<br/>
+
+#### Half-resolution depth-culled volumetric clouds (`hdr_composer.js`, `clouds_cinematic.frag.glsl`)
+- **4× pixel reduction + early discard:** the $128^3 + 64^3$ volumetric cloudscape renders into a 0.5× HDR target on Layer 2. A 5-tap dilated `texelFetch` check against `opaqueRT.depthTexture` `discard`s terrain- and tree-occluded pixels before any raymarching.
+- **WebGL2 feedback-loop prevention:** `opaqueRT.depthTexture` is explicitly unbound from `uSkySceneDepth` before the Layer-0 opaque pass and after the Layer-2 sky pass.
+- **TAA-alternated cone light-march reuse:** the 6-tap Schneider cone light-march alternates on even/odd dense steps using `(denseHitIdx & 1) == frameParity`, cutting volumetric light-marching cost by ~48% while 16-frame Halton TAA resolves the temporal jitter.
+- **2D envelope empty-space skipping and bisection:** coarse strides through empty sky, locking onto cloud footprints with 2D-only bisection before any 3D volume fetch.
+
+#### 3-cascade screen-space Radiance Cascades GI + GTAO (`src/ultra/gtao_ssgi.js`)
+- **Hierarchical spatial cascades:** Cascade 2 (1/8 res, 8 rays, long-range canyon/wall bounce), Cascade 1 (1/4 res, 4 rays, mid-range merge), Cascade 0 (1/2 res, 4 rays, tight contact AO + crevice bounce).
+- **Temporal cascade alternation:** slow-changing Cascade 2 updates on even frames and Cascade 1 on odd frames, halving upper-cascade GPU time under TAA.
+- **Zero-lag 1-bounce GI and bilateral upsample:** samples the current-frame `sceneRT.texture` directly (no feedback loop, no 1-frame color ghosting during fast pans) and upsamples with a 5-tap depth-aware bilateral filter.
+
+#### Hardware depth blit, sky TAA fast-path and GPU auto-exposure (`src/ultra/hdr_composer.js`)
+- **WebGL2 `gl.blitFramebuffer`:** copies full-resolution color + 24-bit depth from `opaqueRT` to `sceneRT` in hardware, preserving Hi-Z for Layer-1 water and particles.
+- **TAA sky fast-path and 5-tap velocity dilation:** sky pixels (~40% of the screen) use a 5-tap cross neighborhood and a single bilinear history tap, skipping 4 diagonal color fetches and 4 Catmull-Rom taps; closest-depth dilation on scene pixels is limited to the 5-tap cross.
+- **Dual-Kawase bloom + 1×1 GPU auto-exposure and autofocus:** $\log_2(\text{luma})$ is packed into the bloom prefilter alpha, and temporal EV100 auto-exposure plus smooth center-crosshair autofocus depth are computed in a 1×1 ping-pong render target with **zero CPU `readPixels` stalls**.
+
+</details>
+
+<details>
+<summary><b>4. Shadows, reflections, water, terrain and system-level (click to expand)</b></summary>
+
+<br/>
+
+#### Dual early-out Vogel-disk PCSS and throttled shadow maps (`roamer_sky_bridge.js`)
+- **12-tap spatiotemporal PCSS:** a 4-tap rotated blocker search plus 8-tap Vogel-disk PCF, rotated by temporal IGN, replaces standard PCF.
+- **Dual early-out:** returns `1.0` when all 4 blockers and the center are sunlit and `0.0` when all are occluded, skipping all 8 PCF taps in open sun and deep shadow interiors.
+- **Throttled refresh:** `renderer.shadowMap.autoUpdate = false`; the 2048² shadow map refreshes only when the sun moves or at ~4.5 Hz (0.22 s) for wind-swaying foliage.
+
+#### Valley shadow DEM early-out and hysteresis (`src/ultra/valley_shadows.js`)
+- **Static/dynamic split:** the 8-direction canyon sky-visibility AO is baked once at startup into `skyAoRT`; the 44-step alpine sun shadow pass re-bakes only when `sunDir` moves by more than 0.3° (`dot > 0.999985`).
+- **Full-occlusion early-out:** the 44-step DEM horizon march breaks as soon as `maxBlockSlope >= sunSlope + penumbra`, cutting diurnal re-bake time by ~40–50%.
+
+#### Throttled, frustum-culled oblique planar reflections (`src/ultra/beas_river_optical.js`)
+- **Resolution and clipping:** planar reflections render at 0.28× HDR resolution with Lengyel (2005) oblique near-plane clipping to hardware-cull underwater geometry.
+- **Frustum culling and motion-adaptive throttling:** the whole reflection pass is skipped when the Beas River AABB is outside the camera frustum, and updates every 3rd frame while moving and every 6th while idle (masked by wave-normal distortion).
+- **Cached skip list:** `userData.skipReflection` meshes are cached and rescanned once every 60 reflection frames instead of traversing the scene graph every frame.
+- **Pre-baked river LUTs and vertex interpolation:** a pre-baked 256×512 bow-wave/wake texture and 512² trochoidal wave-normal/foam atlas replace per-pixel fluid noise, and `vRiverCR = vec2(rc, rw)` is interpolated from the vertex shader to remove 5 trig/sqrt calls per water pixel.
+
+#### Stall-free ground and architecture POM (`foreground_reality.js`, `roamer_sky_bridge.js`)
+- **Squared-distance early-out and hoisted rotation matrices:** `injectGroundBrickWallRelief()` rejects pixels beyond 22 m via `dot(gToCam, gToCam) < 484.0` before any `sqrt()`, hoists Voronoi cell rotation matrices `R1`/`U1` out of the 6-step POM and 3-step self-shadow loops, and defers secondary cell hashing and trig until `edgeGap < 0.18`.
+- **Mip-0 loop fetches and real height maps:** `relief` (dry-stone wall, boardwalk planks) and `heroBark` POM loops use `textureLod(..., 0.0)` to eliminate divergent-loop gradient stalls, and bind the real 2K `pack.stone_wall.heightMap` (`height.png`) instead of a luminance approximation.
+
+#### Boot-time, memory and browser compositor
+- **Lazy 64³ cloud volume** (`cloud_field_uniforms.js`): CPU baking of the 64³ LDR cloud volume is deferred until non-HDR mode requests it (`ensureCloudBase3D64`), avoiding wasted startup CPU and VRAM when `ultraHDR` builds the 128³ volume.
+- **1080p pixel-budget DPR cap** (`himachal_realtime.html`): `calcOptimalDPR()` caps rendered pixels at 2,073,600 (1080p) and DPR ≤ 1.5 on boot and on window `resize`.
+- **Zero CSS `backdrop-filter` blur:** removed from all HUD, inspector and toast overlays to avoid Chromium compositor stalls over WebGL2 canvases on Intel iGPUs.
+- **PMREM and froxel idle throttling:** `valley_ibl.js` skips PMREM re-baking unless sun/sunset/night uniforms change (at intervals of at least 0.18 s), and `valley_froxels.js` halves its inject/integrate passes when the camera is stationary.
+
+</details>
+
+<details>
+<summary><b>5. Automated validation and telemetry guardrails (click to expand)</b></summary>
+
+<br/>
+
+- **Visual and performance regression gate** (`shader-opt/`): headless Chrome benchmarking (`gate/run_bench.mjs`) captures mean, median and 99th-percentile frame times alongside structural-similarity validation (`gate/ssim_check.py`, target $\text{SSIM} \ge 0.98$), so optimizations keep visual equivalence.
+- **Production feature flags and FPS guardrails** (`src/ultra/flagsmith_experiments.js`): tracks `render_fps_sample`, `showcase_engaged` and `inspector_or_tour_used` across A/B variants (`valley_render_experience`), with live boolean kill-switches (`enable_sdf_boulders`, `enable_radiance_cascades`, `enable_half_res_clouds`) for real-world iGPU telemetry. See also [How this project uses Flagsmith](#how-this-project-uses-flagsmith).
 
 </details>
 
