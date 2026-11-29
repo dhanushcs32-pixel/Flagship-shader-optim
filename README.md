@@ -64,7 +64,7 @@ Alongside the scene lives a second project: a **shader optimization and validati
 
 ## Demo video
 
-> **Demo video:** _add your link here (YouTube, Loom, Drive, etc.)_
+[> **Demo video:** _add your link here (YouTube, Loom, Drive, etc.)_](https://youtu.be/hS4MSL72gTg)
 
 <!-- Replace the line above with e.g.  [![Watch the demo](docs/scene-boardwalk-vista.jpg)](https://your-video-link)  -->
 
