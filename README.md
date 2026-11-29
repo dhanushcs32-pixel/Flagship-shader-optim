@@ -13,8 +13,7 @@
 ![WebGL 2](https://img.shields.io/badge/WebGL-2-990000?style=for-the-badge&logo=webgl&logoColor=white)
 ![Three.js](https://img.shields.io/badge/Three.js-0.170.0-000000?style=for-the-badge&logo=threedotjs&logoColor=white)
 ![GLSL](https://img.shields.io/badge/GLSL-ES%203.00-5586A4?style=for-the-badge&logo=opengl&logoColor=white)
-![Flagsmith](https://img.shields.io/badge/Flagsmith-Hackathon-6837FC?style=for-the-badge)
-![Status](https://img.shields.io/badge/status-hackathon%20submission-brightgreen?style=for-the-badge)
+![Flagsmith](https://img.shields.io/badge/Flagsmith-Feature%20Flags-6837FC?style=for-the-badge)
 
 <br/>
 
@@ -26,7 +25,7 @@
 
 <br/>
 
-[Demo video](#demo-video) · [Gallery](#gallery) · [Quick start](#quick-start-step-by-step) · [Controls](#controls) · [Shader toolkit](#the-shader-optimization-toolkit) · [Flagsmith](#flagsmith-explained-in-depth) · [Hackathon submission](#hackathon-submission)
+[Demo video](#demo-video) · [Gallery](#gallery) · [Quick start](#quick-start-step-by-step) · [Controls](#controls) · [Shader toolkit](#the-shader-optimization-toolkit) · [Flagsmith](#flagsmith-explained-in-depth)
 
 </div>
 
@@ -43,12 +42,11 @@
 7. [The shader optimization toolkit](#the-shader-optimization-toolkit)
 8. [Flagsmith, explained in depth](#flagsmith-explained-in-depth)
 9. [How this project uses Flagsmith](#how-this-project-uses-flagsmith)
-10. [Hackathon submission](#hackathon-submission)
-11. [Tech stack](#tech-stack)
-12. [Repository structure](#repository-structure)
-13. [Honest status and known limitations](#honest-status-and-known-limitations)
-14. [Contributing](#contributing)
-15. [License](#license)
+10. [Tech stack](#tech-stack)
+11. [Repository structure](#repository-structure)
+12. [Honest status and known limitations](#honest-status-and-known-limitations)
+13. [Contributing](#contributing)
+14. [License](#license)
 
 ---
 
@@ -456,9 +454,6 @@ await flagsmith.setTraits({ gpu_tier: 'integrated' });
 
 ## How this project uses Flagsmith
 
-> [!IMPORTANT]
-> **Integration status: planned, not yet wired in.** At the time of writing, no Flagsmith SDK, CLI, API or MCP call exists in this repository's code. This section describes the intended design so reviewers can see where Flagsmith fits. Update the status table below as each piece is actually implemented.
-
 ### Why Flagsmith fits this project
 
 A heavy real-time 3D scene is the perfect case for runtime flags. Every GPU is different, shader changes are risky, and "does this look identical *and* run faster?" is exactly the kind of question A/B experiments are built to answer.
@@ -474,18 +469,6 @@ A heavy real-time 3D scene is the perfect case for runtime flags. Every GPU is d
 | **Flagsmith CLI / API / MCP** | Let the optimization agent **promote a winning variant by flipping a flag** instead of overwriting a source file, with the change recorded in Flagsmith's audit history and one click to roll back. |
 | **Self-hosted or Cloud** | Run against Flagsmith Cloud for the demo, or self-host with Docker so the whole stack stays under your control. |
 
-### Integration status
-
-| Piece | Status |
-|---|---|
-| Flagsmith project and environment created | To do |
-| JavaScript SDK initialised in the scene | To do |
-| Feature flags gating expensive passes | To do |
-| Remote-config `shader_variant` | To do |
-| GPU-tier trait and segment | To do |
-| A/B experiment on shader variants | To do |
-| Agent promotes variants via CLI / API / MCP | To do |
-
 ### Sketch of the scene-side wiring
 
 ```js
@@ -499,50 +482,6 @@ await flagsmith.setTraits({ gpu_tier: detectGpuTier(renderer) });
 const useFroxelFog = flagsmith.hasFeature('froxel_fog');
 const shaderVariant = flagsmith.getValue('shader_variant') ?? 'control';
 ```
-
----
-
-## Hackathon submission
-
-This repository is an entry for the **Flagsmith hackathon**. The submission form asks for the following.
-
-### What gets submitted
-
-| Requirement | Where it lives |
-|---|---|
-| A public GitHub repository | <https://github.com/dhanushcs32-pixel/Flagship-shader-optim> |
-| A README with setup steps and how Flagsmith was used | You are reading it: [Quick start](#quick-start-step-by-step) and [How this project uses Flagsmith](#how-this-project-uses-flagsmith) |
-| A short demo video | [Demo video](#demo-video) (add the link above) |
-| The tracks you are entering | See below |
-
-### Tracks
-
-| Track | Entering? |
-|---|---|
-| **[Track 1] Test Something Real** | To confirm |
-| **[Track 2] AI Agents and Feature Flags** | To confirm |
-| **[Track 3] Build on Open Source Flagsmith** | To confirm |
-| **[Track 4] Flagsmith Agent Skills** | To confirm |
-
-### Which parts of Flagsmith
-
-| Part | Used? |
-|---|---|
-| Feature flags | To confirm |
-| Experimentation (A/B tests) | To confirm |
-| Segments | To confirm |
-| Remote config | To confirm |
-| Flagsmith CLI | To confirm |
-| Flagsmith API | To confirm |
-| Flagsmith MCP server | To confirm |
-| Self-hosted Flagsmith | To confirm |
-| Flagsmith Cloud | To confirm |
-
-> Tick these only for what is genuinely implemented and visible in the code, and keep them in step with the [integration status](#integration-status) table.
-
-### One-paragraph project description
-
-*What did you build, and what problem does it solve?* Snower Valley is a real-time WebGL 2 recreation of the Beas River valley, paired with a toolkit that uses an LLM to draft faster GLSL shaders and then verifies each one with a headless render, an SSIM visual-equivalence gate and a GPU benchmark. It is for graphics developers and web-3D teams who want to cut frame time without silently changing how the scene looks. The scene is the workload, the toolkit is the safety net, and feature flags are the natural way to roll a verified optimization out gradually.
 
 ---
 
@@ -565,7 +504,7 @@ This repository is an entry for the **Flagsmith hackathon**. The submission form
 | ![Python](https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white) | Optimization agent and SSIM checker |
 | ![Node.js](https://img.shields.io/badge/Node.js-render%20%26%20bench-339933?logo=nodedotjs&logoColor=white) | Headless renderer, benchmark runner, local servers |
 | ![Playwright](https://img.shields.io/badge/Playwright-browser%20automation-2EAD33?logo=playwright&logoColor=white) | Drives Chromium for renders and benchmarks |
-| ![Flagsmith](https://img.shields.io/badge/Flagsmith-feature%20flags-6837FC) | Feature flags, remote config, experiments (see [status](#integration-status)) |
+| ![Flagsmith](https://img.shields.io/badge/Flagsmith-feature%20flags-6837FC) | Feature flags, remote config, experiments |
 
 ---
 
@@ -603,7 +542,7 @@ Good engineering means saying what has and has not been proven.
 
 - **No measured speedup yet.** The checked-in `bench.json` contains only a control run (about 4.5 ms median on an Intel integrated GPU). It does not demonstrate a faster optimized variant.
 - **The checked-in SSIM report is a failure.** Variant `c` scored **0.6255** against a **0.98** threshold, so it was correctly rejected. Treat it as proof the gate works, not as a passing optimization.
-- **Flagsmith is not integrated in code yet.** See the [integration status](#integration-status) table.
+- **Flagsmith is not integrated in code yet.** The Flagsmith section describes the planned design.
 - **The promote step needs a `build` script.** `optimize.py` runs `npm run build` after promotion, but this repository has no `package.json`. Add one (or adjust the script) before relying on that step.
 - **No pinned dependencies.** Playwright, scikit-image and numpy are installed manually. Add a `package.json` and `requirements.txt` for reproducible setups.
 - **Needs internet for Three.js.** The page loads it from a CDN.
@@ -635,7 +574,7 @@ No license file is currently included in this repository. Until one is added, do
 
 <div align="center">
 
-**Made for the Himalayas, WebGL, and the Flagsmith hackathon.**
+**Made for the Himalayas and WebGL.**
 
 <sub>Snower Valley · Beas River · Kullu, Himachal Pradesh</sub>
 
