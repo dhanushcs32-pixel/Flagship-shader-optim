@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-label="Snower Valley — Beas River 3D WebGL Showcase">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1026"/>
+      <stop offset="0.45" stop-color="#2b1f5e"/>
+      <stop offset="0.78" stop-color="#d9693f"/>
+      <stop offset="1" stop-color="#f6b25a"/>
+    </linearGradient>
+    <linearGradient id="far" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a3a86"/><stop offset="1" stop-color="#2a2160"/>
+    </linearGradient>
+    <linearGradient id="mid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2260"/><stop offset="1" stop-color="#141638"/>
+    </linearGradient>
+    <linearGradient id="near" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#101530"/><stop offset="1" stop-color="#070a18"/>
+    </linearGradient>
+    <linearGradient id="river" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6837FC" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#ffd9a0" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#6837FC" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff2c9"/><stop offset="0.35" stop-color="#ffc16b" stop-opacity="0.9"/><stop offset="1" stop-color="#ff8a3d" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="1.2"/></filter>
+  </defs>
+  <rect width="1280" height="420" fill="url(#sky)"/>
+  <g fill="#fff" opacity="0.85">
+    <circle cx="90" cy="40" r="1.4"/><circle cx="210" cy="82" r="1"/><circle cx="330" cy="30" r="1.2"/>
+    <circle cx="480" cy="64" r="1"/><circle cx="620" cy="24" r="1.4"/><circle cx="780" cy="70" r="1"/>
+    <circle cx="930" cy="36" r="1.2"/><circle cx="1090" cy="76" r="1"/><circle cx="1190" cy="28" r="1.4"/>
+  </g>
+  <circle cx="1060" cy="290" r="110" fill="url(#sun)"/>
+  <g fill="#fff" opacity="0.14" filter="url(#soft)">
+    <ellipse cx="260" cy="150" rx="150" ry="16"/><ellipse cx="380" cy="168" rx="110" ry="12"/>
+    <ellipse cx="1040" cy="130" rx="170" ry="15"/>
+  </g>
+  <path d="M0 290 L110 215 L190 262 L310 180 L420 258 L540 205 L650 270 L760 200 L880 268 L1000 190 L1120 252 L1280 205 L1280 420 L0 420Z" fill="url(#far)"/>
+  <path d="M0 330 L130 262 L240 312 L370 248 L500 318 L640 270 L780 326 L930 258 L1070 316 L1280 262 L1280 420 L0 420Z" fill="url(#mid)"/>
+  <path d="M0 380 L140 330 L300 372 L470 338 L640 378 L820 336 L1000 376 L1280 330 L1280 420 L0 420Z" fill="url(#near)"/>
+  <path d="M520 420 Q640 372 760 420Z" fill="url(#river)" opacity="0.9"/>
+  <g fill="#070a18">
+    <path d="M70 420 L70 364 L56 364 L78 322 L66 322 L86 282 L106 322 L94 322 L116 364 L102 364 L102 420Z"/>
+    <path d="M1130 420 L1130 372 L1118 372 L1138 334 L1128 334 L1146 298 L1164 334 L1154 334 L1174 372 L1160 372 L1160 420Z"/>
+  </g>
+  <g font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" text-anchor="middle">
+    <text x="640" y="150" font-size="66" font-weight="800" fill="#ffffff" letter-spacing="3">SNOWER VALLEY</text>
+    <text x="640" y="198" font-size="26" font-weight="500" fill="#ffe3b8" letter-spacing="8">BEAS RIVER · KULLU · HIMACHAL PRADESH</text>
+    <text x="640" y="250" font-size="20" fill="#d9d3ff" letter-spacing="2">Real-time WebGL 2 showcase  +  AI-assisted shader optimization toolkit</text>
+  </g>
+</svg>
