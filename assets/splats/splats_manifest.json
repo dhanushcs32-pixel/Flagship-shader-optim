@@ -1,0 +1,69 @@
+{
+  "mossy_tree_stump.splat": {
+    "polyHavenSlug": "tree_stump_01",
+    "splatCount": 48000,
+    "fileSizeBytes": 1536000,
+    "dimensions": {
+      "width": 1.426,
+      "height": 0.573,
+      "depth": 1.59
+    },
+    "roundTripNormalDot": 0.99998
+  },
+  "shore_rock_outcrop.splat": {
+    "polyHavenSlug": "coast_land_rocks_03",
+    "splatCount": 48000,
+    "fileSizeBytes": 1536000,
+    "dimensions": {
+      "width": 8.975,
+      "height": 1.528,
+      "depth": 5.63
+    },
+    "roundTripNormalDot": 0.999978
+  },
+  "mossy_river_boulder.splat": {
+    "polyHavenSlug": "rock_moss_set_01",
+    "splatCount": 44000,
+    "fileSizeBytes": 1408000,
+    "dimensions": {
+      "width": 1.817,
+      "height": 1.205,
+      "depth": 2.999
+    },
+    "roundTripNormalDot": 0.999981
+  },
+  "fallen_mossy_log.splat": {
+    "polyHavenSlug": "dead_tree_trunk",
+    "splatCount": 46000,
+    "fileSizeBytes": 1472000,
+    "dimensions": {
+      "width": 3.051,
+      "height": 0.29,
+      "depth": 0.278
+    },
+    "roundTripNormalDot": 0.999981
+  },
+  "forest_ground_clump.splat": {
+    "polyHavenSlug": "fern_02",
+    "splatCount": 42000,
+    "fileSizeBytes": 1344000,
+    "dimensions": {
+      "width": 1.973,
+      "height": 0.428,
+      "depth": 1.724
+    },
+    "roundTripNormalDot": 0.999981
+  },
+  "hero_cluster.splat": {
+    "polyHavenSlug": "coast_land_rocks_03",
+    "splatCount": 48000,
+    "fileSizeBytes": 1536000,
+    "dimensions": {
+      "width": 8.975,
+      "height": 1.528,
+      "depth": 5.63
+    },
+    "roundTripNormalDot": 0.999978,
+    "aliasOf": "shore_rock_outcrop.splat"
+  }
+}

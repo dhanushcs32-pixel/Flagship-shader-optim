@@ -1,0 +1,57 @@
+{
+  "river_boulder_granite.splat": {
+    "polyHavenSlug": "boulder_01",
+    "splatCount": 46000,
+    "fileSizeBytes": 1472000,
+    "dimensions": {
+      "width": 1.272,
+      "height": 1.004,
+      "depth": 1.83
+    },
+    "roundTripNormalDot": 0.99998
+  },
+  "gnarled_root_collar.splat": {
+    "polyHavenSlug": "tree_stump_02",
+    "splatCount": 48000,
+    "fileSizeBytes": 1536000,
+    "dimensions": {
+      "width": 1.522,
+      "height": 0.522,
+      "depth": 1.393
+    },
+    "roundTripNormalDot": 0.999979
+  },
+  "tangled_dry_branches.splat": {
+    "polyHavenSlug": "dry_branches_medium_01",
+    "splatCount": 44000,
+    "fileSizeBytes": 1408000,
+    "dimensions": {
+      "width": 0.323,
+      "height": 0.341,
+      "depth": 1.299
+    },
+    "roundTripNormalDot": 0.99998
+  },
+  "wild_understory_weeds.splat": {
+    "polyHavenSlug": "nettle_plant",
+    "splatCount": 44000,
+    "fileSizeBytes": 1408000,
+    "dimensions": {
+      "width": 0.082,
+      "height": 0.193,
+      "depth": 0.095
+    },
+    "roundTripNormalDot": 0.999979
+  },
+  "cottage_firewood_stack.splat": {
+    "polyHavenSlug": "painted_wooden_bench",
+    "splatCount": 48000,
+    "fileSizeBytes": 1536000,
+    "dimensions": {
+      "width": 1.165,
+      "height": 0.889,
+      "depth": 0.497
+    },
+    "roundTripNormalDot": 0.999973
+  }
+}

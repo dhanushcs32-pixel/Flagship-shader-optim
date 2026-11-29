@@ -1,0 +1,97 @@
+{
+  "gridRows": 4,
+  "gridCols": 4,
+  "tileRes": 1024,
+  "atlasRes": 4096,
+  "yawAnglesDeg": [
+    0,
+    90,
+    180,
+    270
+  ],
+  "cameraElevationDeg": 8.0,
+  "chir_pine_4k": {
+    "albedoFile": "chir_pine_4k_albedo.png",
+    "normalAoFile": "chir_pine_4k_normal_ao.png",
+    "rows": [
+      {
+        "row": 0,
+        "orthoW": 22.851,
+        "orthoH": 22.851,
+        "baseFrac": 0.03,
+        "treeHeightM": 21.0,
+        "treeWidthM": 10.78,
+        "sourceTriangles": 44354
+      },
+      {
+        "row": 1,
+        "orthoW": 20.866,
+        "orthoH": 20.866,
+        "baseFrac": 0.03,
+        "treeHeightM": 19.17,
+        "treeWidthM": 11.13,
+        "sourceTriangles": 48168
+      },
+      {
+        "row": 2,
+        "orthoW": 19.803,
+        "orthoH": 19.803,
+        "baseFrac": 0.03,
+        "treeHeightM": 18.2,
+        "treeWidthM": 8.89,
+        "sourceTriangles": 40510
+      },
+      {
+        "row": 3,
+        "orthoW": 24.436,
+        "orthoH": 24.436,
+        "baseFrac": 0.03,
+        "treeHeightM": 22.45,
+        "treeWidthM": 10.91,
+        "sourceTriangles": 77196
+      }
+    ]
+  },
+  "river_broadleaf_4k": {
+    "albedoFile": "river_broadleaf_4k_albedo.png",
+    "normalAoFile": "river_broadleaf_4k_normal_ao.png",
+    "rows": [
+      {
+        "row": 0,
+        "orthoW": 16.741,
+        "orthoH": 16.741,
+        "baseFrac": 0.03,
+        "treeHeightM": 15.38,
+        "treeWidthM": 10.25,
+        "sourceTriangles": 43944
+      },
+      {
+        "row": 1,
+        "orthoW": 15.187,
+        "orthoH": 15.187,
+        "baseFrac": 0.03,
+        "treeHeightM": 11.92,
+        "treeWidthM": 13.36,
+        "sourceTriangles": 52680
+      },
+      {
+        "row": 2,
+        "orthoW": 14.225,
+        "orthoH": 14.225,
+        "baseFrac": 0.03,
+        "treeHeightM": 13.07,
+        "treeWidthM": 11.84,
+        "sourceTriangles": 44288
+      },
+      {
+        "row": 3,
+        "orthoW": 8.49,
+        "orthoH": 8.49,
+        "baseFrac": 0.03,
+        "treeHeightM": 3.92,
+        "treeWidthM": 7.47,
+        "sourceTriangles": 62720
+      }
+    ]
+  }
+}

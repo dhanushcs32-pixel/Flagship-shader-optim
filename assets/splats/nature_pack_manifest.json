@@ -1,0 +1,209 @@
+{
+  "partA_companion_hero_glbs": {
+    "hero_meshes/forest_ground_clump.glb": {
+      "polyHavenSlug": "fern_02",
+      "triangles": 6232,
+      "glbSizeBytes": 3486716,
+      "hasAlphaCutout": true,
+      "dimensions": {
+        "width": 1.973,
+        "height": 0.428,
+        "depth": 1.724
+      }
+    },
+    "hero_meshes/wild_understory_weeds.glb": {
+      "polyHavenSlug": "nettle_plant",
+      "triangles": 8080,
+      "glbSizeBytes": 3924008,
+      "hasAlphaCutout": true,
+      "dimensions": {
+        "width": 0.082,
+        "height": 0.193,
+        "depth": 0.095
+      }
+    },
+    "hero_meshes/tangled_dry_branches.glb": {
+      "polyHavenSlug": "dry_branches_medium_01",
+      "triangles": 5933,
+      "glbSizeBytes": 3256236,
+      "hasAlphaCutout": false,
+      "dimensions": {
+        "width": 0.323,
+        "height": 0.341,
+        "depth": 1.299
+      }
+    }
+  },
+  "partB_paired_nature_assets": {
+    "riverbank_tall_grass": {
+      "splatFile": "riverbank_tall_grass.splat",
+      "glbFile": "hero_meshes/riverbank_tall_grass.glb",
+      "polyHavenSlug": "grass_medium_01",
+      "splatCount": 44000,
+      "splatSizeBytes": 1408000,
+      "triangles": 24730,
+      "glbSizeBytes": 3513652,
+      "hasAlphaCutout": true,
+      "roundTripNormalDot": 0.999979,
+      "bboxMaxDeltaM": 0.0114,
+      "dimensions": {
+        "width": 5.605,
+        "height": 0.343,
+        "depth": 0.327
+      }
+    },
+    "wild_sedge_tuft": {
+      "splatFile": "wild_sedge_tuft.splat",
+      "glbFile": "hero_meshes/wild_sedge_tuft.glb",
+      "polyHavenSlug": "dandelion_01",
+      "splatCount": 42000,
+      "splatSizeBytes": 1344000,
+      "triangles": 33995,
+      "glbSizeBytes": 2897932,
+      "hasAlphaCutout": true,
+      "roundTripNormalDot": 0.99998,
+      "bboxMaxDeltaM": 0.0036,
+      "dimensions": {
+        "width": 4.214,
+        "height": 0.17,
+        "depth": 0.258
+      }
+    },
+    "wild_river_shrub": {
+      "splatFile": "wild_river_shrub.splat",
+      "glbFile": "hero_meshes/wild_river_shrub.glb",
+      "polyHavenSlug": "shrub_01",
+      "splatCount": 46000,
+      "splatSizeBytes": 1472000,
+      "triangles": 34000,
+      "glbSizeBytes": 3022292,
+      "hasAlphaCutout": true,
+      "roundTripNormalDot": 0.999977,
+      "bboxMaxDeltaM": 0.0026,
+      "dimensions": {
+        "width": 2.587,
+        "height": 0.396,
+        "depth": 0.219
+      }
+    },
+    "lush_bank_fern": {
+      "splatFile": "lush_bank_fern.splat",
+      "glbFile": "hero_meshes/lush_bank_fern.glb",
+      "polyHavenSlug": "shrub_02",
+      "splatCount": 41999,
+      "splatSizeBytes": 1343968,
+      "triangles": 27254,
+      "glbSizeBytes": 4605044,
+      "hasAlphaCutout": true,
+      "roundTripNormalDot": 0.999979,
+      "bboxMaxDeltaM": 0.0137,
+      "dimensions": {
+        "width": 6.054,
+        "height": 1.703,
+        "depth": 2.285
+      }
+    },
+    "riverbank_hero_tree": {
+      "splatFile": "riverbank_hero_tree.splat",
+      "glbFile": "hero_meshes/riverbank_hero_tree.glb",
+      "polyHavenSlug": "tree_small_02",
+      "splatCount": 52000,
+      "splatSizeBytes": 1664000,
+      "triangles": 41668,
+      "glbSizeBytes": 4527348,
+      "hasAlphaCutout": true,
+      "roundTripNormalDot": 0.99998,
+      "bboxMaxDeltaM": 0.0483,
+      "dimensions": {
+        "width": 2.917,
+        "height": 4.557,
+        "depth": 4.292
+      }
+    },
+    "riverbank_sapling": {
+      "splatFile": "riverbank_sapling.splat",
+      "glbFile": "hero_meshes/riverbank_sapling.glb",
+      "polyHavenSlug": "fir_sapling_medium",
+      "splatCount": 46000,
+      "splatSizeBytes": 1472000,
+      "triangles": 35686,
+      "glbSizeBytes": 4441644,
+      "hasAlphaCutout": true,
+      "roundTripNormalDot": 0.999978,
+      "bboxMaxDeltaM": 0.4389,
+      "dimensions": {
+        "width": 14.793,
+        "height": 8.89,
+        "depth": 5.276
+      }
+    },
+    "weathered_driftwood_branch": {
+      "splatFile": "weathered_driftwood_branch.splat",
+      "glbFile": "hero_meshes/weathered_driftwood_branch.glb",
+      "polyHavenSlug": "dead_tree_trunk_02",
+      "splatCount": 44000,
+      "splatSizeBytes": 1408000,
+      "triangles": 34000,
+      "glbSizeBytes": 4337260,
+      "hasAlphaCutout": false,
+      "roundTripNormalDot": 0.999979,
+      "bboxMaxDeltaM": 0.0048,
+      "dimensions": {
+        "width": 4.051,
+        "height": 1.055,
+        "depth": 1.056
+      }
+    },
+    "shore_cobble_cluster": {
+      "splatFile": "shore_cobble_cluster.splat",
+      "glbFile": "hero_meshes/shore_cobble_cluster.glb",
+      "polyHavenSlug": "coast_land_rocks_02",
+      "splatCount": 46000,
+      "splatSizeBytes": 1472000,
+      "triangles": 33999,
+      "glbSizeBytes": 4128240,
+      "hasAlphaCutout": false,
+      "roundTripNormalDot": 0.99998,
+      "bboxMaxDeltaM": 0.0078,
+      "dimensions": {
+        "width": 4.889,
+        "height": 1.398,
+        "depth": 10.454
+      }
+    },
+    "river_boulder_mossy_02": {
+      "splatFile": "river_boulder_mossy_02.splat",
+      "glbFile": "hero_meshes/river_boulder_mossy_02.glb",
+      "polyHavenSlug": "rock_moss_set_02",
+      "splatCount": 46000,
+      "splatSizeBytes": 1472000,
+      "triangles": 9826,
+      "glbSizeBytes": 2478296,
+      "hasAlphaCutout": false,
+      "roundTripNormalDot": 0.99998,
+      "bboxMaxDeltaM": 0.0011,
+      "dimensions": {
+        "width": 1.693,
+        "height": 0.745,
+        "depth": 1.215
+      }
+    },
+    "river_boulder_angular": {
+      "splatFile": "river_boulder_angular.splat",
+      "glbFile": "hero_meshes/river_boulder_angular.glb",
+      "polyHavenSlug": "namaqualand_boulder_03",
+      "splatCount": 46000,
+      "splatSizeBytes": 1472000,
+      "triangles": 33999,
+      "glbSizeBytes": 3229980,
+      "hasAlphaCutout": false,
+      "roundTripNormalDot": 0.999979,
+      "bboxMaxDeltaM": 0.0035,
+      "dimensions": {
+        "width": 2.407,
+        "height": 1.473,
+        "depth": 3.065
+      }
+    }
+  }
+}

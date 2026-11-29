@@ -1,0 +1,57 @@
+{
+  "deodar_mature": {
+    "gridSize": 8,
+    "centerY": 7.0,
+    "radius": 8.9729,
+    "height": 14.0,
+    "width": 11.4642,
+    "pivotOffsetY": -7.0,
+    "albedoFile": "deodar_mature_albedo.png",
+    "normalDepthFile": "deodar_mature_normal_depth.png",
+    "sourceTriangles": 67532
+  },
+  "deodar_spire": {
+    "gridSize": 8,
+    "centerY": 7.75,
+    "radius": 8.2611,
+    "height": 15.5,
+    "width": 7.7625,
+    "pivotOffsetY": -7.75,
+    "albedoFile": "deodar_spire_albedo.png",
+    "normalDepthFile": "deodar_spire_normal_depth.png",
+    "sourceTriangles": 44244
+  },
+  "broadleaf_alder": {
+    "gridSize": 8,
+    "centerY": 5.5,
+    "radius": 7.2476,
+    "height": 11.0,
+    "width": 10.1898,
+    "pivotOffsetY": -5.5,
+    "albedoFile": "broadleaf_alder_albedo.png",
+    "normalDepthFile": "broadleaf_alder_normal_depth.png",
+    "sourceTriangles": 48518
+  },
+  "broadleaf_poplar": {
+    "gridSize": 8,
+    "centerY": 6.5,
+    "radius": 6.9457,
+    "height": 13.0,
+    "width": 10.0892,
+    "pivotOffsetY": -6.5,
+    "albedoFile": "broadleaf_poplar_albedo.png",
+    "normalDepthFile": "broadleaf_poplar_normal_depth.png",
+    "sourceTriangles": 45372
+  },
+  "riparian_thicket": {
+    "gridSize": 8,
+    "centerY": 1.9,
+    "radius": 3.4918,
+    "height": 3.8,
+    "width": 5.422,
+    "pivotOffsetY": -1.9,
+    "albedoFile": "riparian_thicket_albedo.png",
+    "normalDepthFile": "riparian_thicket_normal_depth.png",
+    "sourceTriangles": 37528
+  }
+}

@@ -1,0 +1,154 @@
+{
+  "format": "uint8_Data3DTexture",
+  "width": 64,
+  "height": 64,
+  "depth": 512,
+  "brickCount": 8,
+  "brickSize": 64,
+  "maxDist": 0.85,
+  "normalizedBound": 0.82,
+  "padding": 0.18,
+  "coordinateSystem": "glTF_Y_up",
+  "indexing": "(brick * 64 + iz) * 64 * 64 + iy * 64 + ix",
+  "decodeFormula": "(texel - 0.5) * 2.0 * maxDist",
+  "byteLength": 2097152,
+  "binaryFile": "boulders_sdf_8x64.bin",
+  "bricks": [
+    {
+      "brick": 0,
+      "id": "granite_river_slab",
+      "description": "Broad angular fractured granite river slab",
+      "sourceTriangles": 20480,
+      "extents": [
+        0.82,
+        0.3462,
+        0.6484
+      ],
+      "minY": -0.3462,
+      "interiorFraction": 0.0935,
+      "sdfRange": [
+        -0.327,
+        1.139
+      ]
+    },
+    {
+      "brick": 1,
+      "id": "kullu_gneiss_block",
+      "description": "Tall blocky Kullu gneiss boulder with diagonal strata cleavage",
+      "sourceTriangles": 20480,
+      "extents": [
+        0.7892,
+        0.82,
+        0.6777
+      ],
+      "minY": -0.82,
+      "interiorFraction": 0.2296,
+      "sdfRange": [
+        -0.5805,
+        1.0812
+      ]
+    },
+    {
+      "brick": 2,
+      "id": "river_shoal_rock",
+      "description": "Asymmetric low-profile river-worn shoal rock",
+      "sourceTriangles": 20480,
+      "extents": [
+        0.82,
+        0.367,
+        0.6554
+      ],
+      "minY": -0.367,
+      "interiorFraction": 0.1097,
+      "sdfRange": [
+        -0.3432,
+        1.1667
+      ]
+    },
+    {
+      "brick": 3,
+      "id": "stepped_slate_outcrop",
+      "description": "Stepped mossy bank outcrop rock with layered slate shelves",
+      "sourceTriangles": 20480,
+      "extents": [
+        0.82,
+        0.5391,
+        0.7512
+      ],
+      "minY": -0.5391,
+      "interiorFraction": 0.1538,
+      "sdfRange": [
+        -0.4865,
+        1.0791
+      ]
+    },
+    {
+      "brick": 4,
+      "id": "split_granite_wedge",
+      "description": "Jagged split-granite wedge boulder",
+      "sourceTriangles": 20480,
+      "extents": [
+        0.82,
+        0.6376,
+        0.6547
+      ],
+      "minY": -0.6376,
+      "interiorFraction": 0.1542,
+      "sdfRange": [
+        -0.4723,
+        1.2343
+      ]
+    },
+    {
+      "brick": 5,
+      "id": "glacial_erratic_faceted",
+      "description": "Heavy rounded-yet-faceted glacial erratic boulder",
+      "sourceTriangles": 20480,
+      "extents": [
+        0.82,
+        0.6479,
+        0.7218
+      ],
+      "minY": -0.6479,
+      "interiorFraction": 0.1816,
+      "sdfRange": [
+        -0.5657,
+        1.1111
+      ]
+    },
+    {
+      "brick": 6,
+      "id": "twin_ledge_terraced",
+      "description": "Twin-ledge terraced riverside boulder",
+      "sourceTriangles": 20480,
+      "extents": [
+        0.82,
+        0.4558,
+        0.5823
+      ],
+      "minY": -0.4558,
+      "interiorFraction": 0.105,
+      "sdfRange": [
+        -0.3926,
+        1.1176
+      ]
+    },
+    {
+      "brick": 7,
+      "id": "fused_cobble_cluster",
+      "description": "Compact angular cobble-chunk cluster (2 fused fractured stones)",
+      "sourceTriangles": 36888,
+      "extents": [
+        0.82,
+        0.4005,
+        0.5963
+      ],
+      "minY": -0.4005,
+      "interiorFraction": 0.1014,
+      "sdfRange": [
+        -0.3613,
+        1.2493
+      ]
+    }
+  ]
+}

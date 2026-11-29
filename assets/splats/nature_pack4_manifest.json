@@ -1,0 +1,196 @@
+{
+  "partA_repaired_hero_trees": {
+    "riverbank_hero_tree": {
+      "splatFile": "riverbank_hero_tree.splat",
+      "glbFile": "hero_meshes/riverbank_hero_tree.glb",
+      "polyHavenSlug": "tree_small_02",
+      "mode": "all_meshes",
+      "splatCount": 52000,
+      "splatSizeBytes": 1664000,
+      "triangles": 108173,
+      "glbSizeBytes": 5245744,
+      "hasAlphaCutout": true,
+      "foliageDecimated": false,
+      "roundTripNormalDot": 0.999979,
+      "bboxMaxDeltaM": 0.0245,
+      "dimensions": {
+        "width": 2.757,
+        "height": 4.536,
+        "depth": 4.243
+      }
+    },
+    "riverbank_sapling": {
+      "splatFile": "riverbank_sapling.splat",
+      "glbFile": "hero_meshes/riverbank_sapling.glb",
+      "polyHavenSlug": "fir_sapling_medium",
+      "mode": "largest_node",
+      "splatCount": 48000,
+      "splatSizeBytes": 1536000,
+      "triangles": 66295,
+      "glbSizeBytes": 5012224,
+      "hasAlphaCutout": true,
+      "foliageDecimated": false,
+      "roundTripNormalDot": 0.99998,
+      "bboxMaxDeltaM": 0.078,
+      "dimensions": {
+        "width": 4.851,
+        "height": 8.897,
+        "depth": 5.247
+      }
+    }
+  },
+  "partB_new_nature_assets": {
+    "lush_bush_single": {
+      "splatFile": "lush_bush_single.splat",
+      "glbFile": "hero_meshes/lush_bush_single.glb",
+      "polyHavenSlug": "shrub_03",
+      "mode": "largest_node",
+      "splatCount": 46000,
+      "splatSizeBytes": 1472000,
+      "triangles": 2385,
+      "glbSizeBytes": 4632408,
+      "hasAlphaCutout": true,
+      "foliageDecimated": false,
+      "roundTripNormalDot": 0.999983,
+      "bboxMaxDeltaM": 0.003,
+      "dimensions": {
+        "width": 0.201,
+        "height": 0.403,
+        "depth": 0.151
+      }
+    },
+    "river_reeds_clump": {
+      "splatFile": "river_reeds_clump.splat",
+      "glbFile": "hero_meshes/river_reeds_clump.glb",
+      "polyHavenSlug": "grass_medium_02",
+      "mode": "largest_node",
+      "splatCount": 44000,
+      "splatSizeBytes": 1408000,
+      "triangles": 2489,
+      "glbSizeBytes": 1318176,
+      "hasAlphaCutout": true,
+      "foliageDecimated": false,
+      "roundTripNormalDot": 0.999978,
+      "bboxMaxDeltaM": 0.0039,
+      "dimensions": {
+        "width": 0.317,
+        "height": 0.26,
+        "depth": 0.362
+      }
+    },
+    "wild_trail_clover": {
+      "splatFile": "wild_trail_clover.splat",
+      "glbFile": "hero_meshes/wild_trail_clover.glb",
+      "polyHavenSlug": "celandine_01",
+      "mode": "largest_node",
+      "splatCount": 42000,
+      "splatSizeBytes": 1344000,
+      "triangles": 4301,
+      "glbSizeBytes": 3797496,
+      "hasAlphaCutout": true,
+      "foliageDecimated": false,
+      "roundTripNormalDot": 0.99998,
+      "bboxMaxDeltaM": 0.0025,
+      "dimensions": {
+        "width": 0.257,
+        "height": 0.176,
+        "depth": 0.186
+      }
+    },
+    "lush_shore_tree_02": {
+      "splatFile": "lush_shore_tree_02.splat",
+      "glbFile": "hero_meshes/lush_shore_tree_02.glb",
+      "polyHavenSlug": "island_tree_01",
+      "mode": "all_meshes",
+      "splatCount": 54000,
+      "splatSizeBytes": 1728000,
+      "triangles": 114779,
+      "glbSizeBytes": 5571084,
+      "hasAlphaCutout": true,
+      "foliageDecimated": false,
+      "roundTripNormalDot": 0.999977,
+      "bboxMaxDeltaM": 0.0586,
+      "dimensions": {
+        "width": 4.691,
+        "height": 4.971,
+        "depth": 4.648
+      }
+    },
+    "mossy_bank_outcrop": {
+      "splatFile": "mossy_bank_outcrop.splat",
+      "glbFile": "hero_meshes/mossy_bank_outcrop.glb",
+      "polyHavenSlug": "coast_land_rocks_04",
+      "mode": "all_meshes",
+      "splatCount": 46000,
+      "splatSizeBytes": 1472000,
+      "triangles": 36000,
+      "glbSizeBytes": 3974240,
+      "hasAlphaCutout": false,
+      "foliageDecimated": false,
+      "roundTripNormalDot": 0.999978,
+      "bboxMaxDeltaM": 0.0,
+      "dimensions": {
+        "width": 9.962,
+        "height": 0.853,
+        "depth": 11.5
+      }
+    },
+    "river_pebble_cluster": {
+      "splatFile": "river_pebble_cluster.splat",
+      "glbFile": "hero_meshes/river_pebble_cluster.glb",
+      "polyHavenSlug": "namaqualand_boulder_02",
+      "mode": "all_meshes",
+      "splatCount": 46000,
+      "splatSizeBytes": 1472000,
+      "triangles": 36000,
+      "glbSizeBytes": 4070124,
+      "hasAlphaCutout": false,
+      "foliageDecimated": false,
+      "roundTripNormalDot": 0.999983,
+      "bboxMaxDeltaM": 0.0,
+      "dimensions": {
+        "width": 2.533,
+        "height": 0.883,
+        "depth": 1.234
+      }
+    },
+    "forest_floor_branches": {
+      "splatFile": "forest_floor_branches.splat",
+      "glbFile": "hero_meshes/forest_floor_branches.glb",
+      "polyHavenSlug": "bark_debris_01",
+      "mode": "largest_node",
+      "splatCount": 44000,
+      "splatSizeBytes": 1408000,
+      "triangles": 35999,
+      "glbSizeBytes": 4608916,
+      "hasAlphaCutout": false,
+      "foliageDecimated": false,
+      "roundTripNormalDot": 0.999978,
+      "bboxMaxDeltaM": 0.0,
+      "dimensions": {
+        "width": 0.147,
+        "height": 0.098,
+        "depth": 0.572
+      }
+    },
+    "mossy_stump_fungi": {
+      "splatFile": "mossy_stump_fungi.splat",
+      "glbFile": "hero_meshes/mossy_stump_fungi.glb",
+      "polyHavenSlug": "root_cluster_01",
+      "mode": "largest_node",
+      "splatCount": 46000,
+      "splatSizeBytes": 1472000,
+      "triangles": 36000,
+      "glbSizeBytes": 4497916,
+      "hasAlphaCutout": false,
+      "foliageDecimated": false,
+      "roundTripNormalDot": 0.999981,
+      "bboxMaxDeltaM": 0.0,
+      "dimensions": {
+        "width": 4.122,
+        "height": 1.509,
+        "depth": 2.683
+      }
+    }
+  }
+}

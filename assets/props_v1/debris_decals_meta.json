@@ -1,0 +1,208 @@
+{
+  "grid": 4,
+  "tileRes": 512,
+  "atlasRes": 2048,
+  "flipY": false,
+  "maxHeightM": 0.09,
+  "dilationPx": 12,
+  "albedoFile": "debris_decals_2k_albedo.png",
+  "normalHeightAoFile": "debris_decals_2k_normal_height_ao.png",
+  "channels": {
+    "albedo": "RGBA sRGB unlit diffuse + alpha (12px RGB dilated)",
+    "normalHeightAo": "R=NormalX, G=NormalY (12px dilated), B=Height/0.09 (0 on bg), A=CyclesAO [0.25..1.0]"
+  },
+  "tiles": [
+    {
+      "tile": 0,
+      "row": 0,
+      "col": 0,
+      "id": "branch_forked_a",
+      "kind": "branch",
+      "desc": "Weathered forked pine branch with bark grain & side twigs",
+      "worldSizeM": [
+        1.1,
+        1.1
+      ]
+    },
+    {
+      "tile": 1,
+      "row": 0,
+      "col": 1,
+      "id": "branch_forked_b",
+      "kind": "branch",
+      "desc": "Curved silver-grey riverbank branch with split broken tip",
+      "worldSizeM": [
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "tile": 2,
+      "row": 0,
+      "col": 2,
+      "id": "branch_twigs_a",
+      "kind": "branch",
+      "desc": "Crossed fallen branches with fine side shoots",
+      "worldSizeM": [
+        0.95,
+        0.95
+      ]
+    },
+    {
+      "tile": 3,
+      "row": 0,
+      "col": 3,
+      "id": "branch_split_b",
+      "kind": "branch",
+      "desc": "Weathered gnarled deadwood limb with splintered end",
+      "worldSizeM": [
+        1.15,
+        1.15
+      ]
+    },
+    {
+      "tile": 4,
+      "row": 1,
+      "col": 0,
+      "id": "twigs_leaves_a",
+      "kind": "twigs_leaves",
+      "desc": "Scattered fine twigs, dry autumn leaves & pine needles",
+      "worldSizeM": [
+        0.9,
+        0.9
+      ]
+    },
+    {
+      "tile": 5,
+      "row": 1,
+      "col": 1,
+      "id": "twigs_leaves_b",
+      "kind": "twigs_leaves",
+      "desc": "Fallen alder leaves & weathered wood splinters",
+      "worldSizeM": [
+        0.85,
+        0.85
+      ]
+    },
+    {
+      "tile": 6,
+      "row": 1,
+      "col": 2,
+      "id": "twigs_leaves_c",
+      "kind": "twigs_leaves",
+      "desc": "Dense dry leaf litter with small broken sticks",
+      "worldSizeM": [
+        0.95,
+        0.95
+      ]
+    },
+    {
+      "tile": 7,
+      "row": 1,
+      "col": 3,
+      "id": "twigs_leaves_d",
+      "kind": "twigs_leaves",
+      "desc": "Riverbank drift splinters & curled dry leaves",
+      "worldSizeM": [
+        0.9,
+        0.9
+      ]
+    },
+    {
+      "tile": 8,
+      "row": 2,
+      "col": 0,
+      "id": "bark_cones_a",
+      "kind": "bark_cones",
+      "desc": "Peeled Chir Pine bark curls & 2 Himalayan pine cones",
+      "worldSizeM": [
+        0.75,
+        0.75
+      ]
+    },
+    {
+      "tile": 9,
+      "row": 2,
+      "col": 1,
+      "id": "bark_cones_b",
+      "kind": "bark_cones",
+      "desc": "Cluster of 3 open Himalayan pine cones & bark chips",
+      "worldSizeM": [
+        0.7,
+        0.7
+      ]
+    },
+    {
+      "tile": 10,
+      "row": 2,
+      "col": 2,
+      "id": "bark_cones_c",
+      "kind": "bark_cones",
+      "desc": "Curled mossy bark strips & decayed wood chips",
+      "worldSizeM": [
+        0.8,
+        0.8
+      ]
+    },
+    {
+      "tile": 11,
+      "row": 2,
+      "col": 3,
+      "id": "bark_cones_d",
+      "kind": "bark_cones",
+      "desc": "Mixed pine cone, mossy bark plates & splinter chips",
+      "worldSizeM": [
+        0.75,
+        0.75
+      ]
+    },
+    {
+      "tile": 12,
+      "row": 3,
+      "col": 0,
+      "id": "gravel_granite_a",
+      "kind": "gravel",
+      "desc": "Sharp fractured granite gravel chips & angular cobbles",
+      "worldSizeM": [
+        0.85,
+        0.85
+      ]
+    },
+    {
+      "tile": 13,
+      "row": 3,
+      "col": 1,
+      "id": "gravel_granite_b",
+      "kind": "gravel",
+      "desc": "Mixed grey-tan Beas riverbed angular stones & scree chips",
+      "worldSizeM": [
+        0.9,
+        0.9
+      ]
+    },
+    {
+      "tile": 14,
+      "row": 3,
+      "col": 2,
+      "id": "gravel_granite_c",
+      "kind": "gravel",
+      "desc": "Clustered slate shards & fractured shore pebbles",
+      "worldSizeM": [
+        0.8,
+        0.8
+      ]
+    },
+    {
+      "tile": 15,
+      "row": 3,
+      "col": 3,
+      "id": "gravel_granite_d",
+      "kind": "gravel",
+      "desc": "Coarse angular shoreline granite fragments & small stones",
+      "worldSizeM": [
+        0.95,
+        0.95
+      ]
+    }
+  ]
+}
