@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/banner.svg" alt="Snower Valley — Beas River 3D WebGL Showcase" width="100%"/>
+<img src="docs/banner.svg" alt="Snower Valley — Beas River 3D WebGL Showcase" width="100%"/>
 
 <br/>
 
@@ -68,7 +68,7 @@ Alongside the scene lives a second project: a **shader optimization and validati
 
 > **Demo video:** _add your link here (YouTube, Loom, Drive, etc.)_
 
-<!-- Replace the line above with e.g.  [![Watch the demo](docs/images/scene-boardwalk-vista.jpg)](https://your-video-link)  -->
+<!-- Replace the line above with e.g.  [![Watch the demo](docs/scene-boardwalk-vista.jpg)](https://your-video-link)  -->
 
 ---
 
@@ -78,27 +78,27 @@ Alongside the scene lives a second project: a **shader optimization and validati
 Real captures from the running scene, with the in-app HUD visible.
 
 <p align="center">
-  <img src="docs/images/scene-boardwalk-vista.jpg" alt="Boardwalk Vista: wooden boardwalk, autumn poplars and the Beas River" width="860"/>
+  <img src="docs/scene-boardwalk-vista.jpg" alt="Boardwalk Vista: wooden boardwalk, autumn poplars and the Beas River" width="860"/>
   <br/><sub><b>Boardwalk Vista</b> — the 70 m boardwalk running alongside the river</sub>
 </p>
 
 <p align="center">
-  <img src="docs/images/scene-golden-sunset-boardwalk.jpg" alt="Golden V-Notch sunset over the boardwalk and river" width="860"/>
+  <img src="docs/scene-golden-sunset-boardwalk.jpg" alt="Golden V-Notch sunset over the boardwalk and river" width="860"/>
   <br/><sub><b>Golden V-Notch sunset</b> — low sun through the poplars with volumetric haze</sub>
 </p>
 
 <p align="center">
-  <img src="docs/images/scene-sunset-dusk.jpg" alt="Dusk over the Beas River valley with a pink and purple sky" width="860"/>
+  <img src="docs/scene-sunset-dusk.jpg" alt="Dusk over the Beas River valley with a pink and purple sky" width="860"/>
   <br/><sub><b>Dusk</b> — the cottage, river and ridge under a pink and violet sky</sub>
 </p>
 
 <p align="center">
-  <img src="docs/images/scene-riverbank.jpg" alt="Gravel riverbank with boulders and the Beas River" width="860"/>
+  <img src="docs/scene-riverbank.jpg" alt="Gravel riverbank with boulders and the Beas River" width="860"/>
   <br/><sub><b>Riverbank</b> — gravel bars, SDF boulders and driftwood beside the water</sub>
 </p>
 
 <p align="center">
-  <img src="docs/images/scene-leafy-trail.jpg" alt="Leafy trail with autumn ground cover, prayer flags and a river view" width="860"/>
+  <img src="docs/scene-leafy-trail.jpg" alt="Leafy trail with autumn ground cover, prayer flags and a river view" width="860"/>
   <br/><sub><b>Leafy Trail</b> — autumn leaf litter, prayer flags and the valley beyond</sub>
 </p>
 
@@ -106,14 +106,14 @@ Real captures from the running scene, with the in-app HUD visible.
 Photographic 2K PBR sets for the boardwalk planks, stone retaining walls, river gravel, poplar bark, stucco, corrugated roofs and autumn ground cover.
 
 <p align="center">
-  <img src="docs/images/texture-gallery.jpg" alt="Himalayan PBR texture gallery" width="860"/>
+  <img src="docs/texture-gallery.jpg" alt="Himalayan PBR texture gallery" width="860"/>
 </p>
 
 ### Octahedral tree impostors
 Distant trees are drawn as octahedral impostors: each atlas stores the same tree from many view angles, so far-away forests stay cheap but still look three-dimensional. Species include poplar, deodar, chir pine, alder and riparian thicket.
 
 <p align="center">
-  <img src="docs/images/tree-impostors.jpg" alt="Octahedral impostor atlases for Himalayan tree species" width="760"/>
+  <img src="docs/tree-impostors.jpg" alt="Octahedral impostor atlases for Himalayan tree species" width="760"/>
 </p>
 
 ---
@@ -576,8 +576,7 @@ This repository is an entry for the **Flagsmith hackathon**. The submission form
 ├── snower_valley_phase_1.html     # Main scene page (serve over HTTP)
 ├── roamer_sky_bridge.js           # Sky / cloud integration bridge
 ├── snower_valley_part2.txt        # Additional scene source (kept as a text fragment)
-├── docs/
-│   └── images/                    # README banner and gallery images
+├── docs/                          # README banner and gallery images
 ├── src/
 │   ├── engine/                    # Cloud uniforms, noise baking, sky spectrum
 │   ├── shaders/                   # fishbowl_dome.frag.glsl, cloud_shadow_chunk.glsl
