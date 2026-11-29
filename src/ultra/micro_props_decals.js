@@ -61,6 +61,12 @@ flat out vec4 vProjRow2;
 flat out vec4 vProjRow3;
 
 void main() {
+  vec3 toCamCenter = aInstPosScale.xyz - cameraPosition;
+  if (dot(toCamCenter, toCamCenter) > 1722.25) { // > 41.5m cull in vertex stage (zero fragments!)
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+
   vec3 T = aInstBasisA.xyz;
   vec3 B = aInstBasisB.xyz;
   vec3 N = normalize(cross(B, T));
@@ -137,8 +143,9 @@ ${cloudShadowChunk}
 
 void main() {
   vec3 toCam = cameraPosition - vWorldPos;
-  float camDist = length(toCam);
-  if (camDist > 40.0) discard;
+  float camDist2 = dot(toCam, toCam);
+  if (camDist2 > 1600.0) discard;
+  float camDist = sqrt(camDist2);
   vec3 V = toCam / max(camDist, 1e-4);
 
   vec3 T = normalize(vTan);

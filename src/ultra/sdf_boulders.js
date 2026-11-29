@@ -48,14 +48,14 @@ vec3 qrotInv(vec4 q, vec3 v) {
 float sampleSdfBrick(sampler3D tex, vec3 p, float brickIdx, float maxDist) {
   vec3 uvw = clamp(p * 0.5 + 0.5, vec3(0.5 / 64.0), vec3(63.5 / 64.0));
   float w = (brickIdx + uvw.z) * 0.125;
-  float q = texture(tex, vec3(uvw.x, uvw.y, w)).r;
+  float q = textureLod(tex, vec3(uvw.x, uvw.y, w), 0.0).r;
   return (q * 2.0 - 1.0) * maxDist;
 }
 
 // Lightweight per-rock 3D angular granite cleavage warp (gives infinite unique silhouettes from 8 bricks!)
-float rockCleavageWarp(vec3 p, float seed) {
-  float s1 = sin(p.x * 5.8 + p.z * 4.3 + seed * 1.7) * cos(p.y * 6.4 - p.x * 3.9 + seed * 2.3);
-  float s2 = sin(p.z * 11.2 - p.y * 9.5 + seed * 4.1) * cos(p.x * 10.6 + p.y * 7.8 - seed * 3.1);
+float rockCleavageWarp(vec3 p, vec4 seedPh) {
+  float s1 = sin(p.x * 5.8 + p.z * 4.3 + seedPh.x) * cos(p.y * 6.4 - p.x * 3.9 + seedPh.y);
+  float s2 = sin(p.z * 11.2 - p.y * 9.5 + seedPh.z) * cos(p.x * 10.6 + p.y * 7.8 - seedPh.w);
   // Absolute ridge folds create sharp cleaved stone edges instead of blobby waves
   float ridge = abs(s1) * 0.68 + abs(s2) * 0.32 - 0.42;
   // Fade smoothly near box boundary so displaced granite never clips the [-1, +1]^3 box!
@@ -176,10 +176,10 @@ out vec4 fragColor;
 ${cloudShadowChunk}
 ${SDF_SHARED_GLSL}
 
-float evalDetailedSdf(vec3 p, float brickIdx, float seed, bool useDetail) {
+float evalDetailedSdf(vec3 p, float brickIdx, vec4 seedPh, bool useDetail) {
   float d = sampleSdfBrick(uSdfTex, p, brickIdx, uSdfMaxDist);
   if (useDetail && d < 0.085) {
-    d += rockCleavageWarp(p, seed);
+    d += rockCleavageWarp(p, seedPh);
   }
   return d;
 }
@@ -200,6 +200,7 @@ void main() {
   if (tHitBox.x >= tHitBox.y) discard;
 
   bool useDetail = (boxDist < 24.0);
+  vec4 seedPh = vSeed * vec4(1.7, 2.3, 4.1, 3.1);
   float t = tHitBox.x;
   float tMax = tHitBox.y;
   float epsHit = mix(0.0022, 0.0055, smoothstep(14.0, 48.0, boxDist));
@@ -215,7 +216,7 @@ void main() {
     float dBase = sampleSdfBrick(uSdfTex, hitL, vBrickIdx, uSdfMaxDist);
     float d = dBase;
     if (useDetail && dBase < 0.085) {
-      d = dBase + rockCleavageWarp(hitL, vSeed);
+      d = dBase + rockCleavageWarp(hitL, seedPh);
       if (d < epsHit) { hit = true; break; }
       t += max(d * 0.72, 0.003);
     } else {
@@ -248,10 +249,10 @@ void main() {
   const vec3 k2 = vec3(-1.0,  1.0, -1.0);
   const vec3 k3 = vec3( 1.0,  1.0,  1.0);
   vec3 nL = normalize(
-    k0 * evalDetailedSdf(hitL + k0 * gEps, vBrickIdx, vSeed, useDetail) +
-    k1 * evalDetailedSdf(hitL + k1 * gEps, vBrickIdx, vSeed, useDetail) +
-    k2 * evalDetailedSdf(hitL + k2 * gEps, vBrickIdx, vSeed, useDetail) +
-    k3 * evalDetailedSdf(hitL + k3 * gEps, vBrickIdx, vSeed, useDetail)
+    k0 * evalDetailedSdf(hitL + k0 * gEps, vBrickIdx, seedPh, useDetail) +
+    k1 * evalDetailedSdf(hitL + k1 * gEps, vBrickIdx, seedPh, useDetail) +
+    k2 * evalDetailedSdf(hitL + k2 * gEps, vBrickIdx, seedPh, useDetail) +
+    k3 * evalDetailedSdf(hitL + k3 * gEps, vBrickIdx, seedPh, useDetail)
   );
   vec3 geoNW = normalize(qrot(vInstQuat, nL * invScale));
 
@@ -263,36 +264,48 @@ void main() {
   // World-space 2K Triplanar Granite Albedo, Normal & Roughness (zero UV seams on infinite-zoom boulders!)
   vec3 tw = abs(geoNW);
   tw = tw * tw * tw * tw;
+  tw *= step(vec3(0.02), tw);
   tw /= max(tw.x + tw.y + tw.z, 1e-4);
 
   vec3 texCoord  = hitW * 0.85 + vec3(vSeed * 0.13, vSeed * 0.07, -vSeed * 0.11);
   vec3 texCoord2 = hitW * 2.45 + vec3(-vSeed * 0.19, vSeed * 0.11, vSeed * 0.17);
+  vec3 dtx  = dFdx(texCoord);  vec3 dty  = dFdy(texCoord);
+  vec3 dtx2 = dFdx(texCoord2); vec3 dty2 = dFdy(texCoord2);
   vec3 alb = vec3(0.24, 0.23, 0.215);
   float rough = 0.86;
   vec3 N = geoNW;
 
   if (uHasBoulderPBR > 0.5) {
-    vec3 aX = texture(uBoulderMap, texCoord.zy).rgb;
-    vec3 aY = texture(uBoulderMap, texCoord.xz).rgb;
-    vec3 aZ = texture(uBoulderMap, texCoord.xy).rgb;
-    vec3 albLo = aX * tw.x + aY * tw.y + aZ * tw.z;
+    vec3 albLo = vec3(0.0);
+    float rAccum = 0.0;
+    vec3 pert = vec3(0.0);
+    if (tw.x > 0.0) {
+      albLo  += textureGrad(uBoulderMap,   texCoord.zy, dtx.zy, dty.zy).rgb * tw.x;
+      rAccum += textureGrad(uBoulderRough, texCoord.zy, dtx.zy, dty.zy).g * tw.x;
+      vec2 nX = textureGrad(uBoulderNorm,  texCoord.zy, dtx.zy, dty.zy).rg * 2.0 - 1.0;
+      pert   += vec3(0.0, nX.y, nX.x) * tw.x;
+    }
+    if (tw.y > 0.0) {
+      albLo  += textureGrad(uBoulderMap,   texCoord.xz, dtx.xz, dty.xz).rgb * tw.y;
+      rAccum += textureGrad(uBoulderRough, texCoord.xz, dtx.xz, dty.xz).g * tw.y;
+      vec2 nY = textureGrad(uBoulderNorm,  texCoord.xz, dtx.xz, dty.xz).rg * 2.0 - 1.0;
+      pert   += vec3(nY.x, 0.0, nY.y) * tw.y;
+    }
+    if (tw.z > 0.0) {
+      albLo  += textureGrad(uBoulderMap,   texCoord.xy, dtx.xy, dty.xy).rgb * tw.z;
+      rAccum += textureGrad(uBoulderRough, texCoord.xy, dtx.xy, dty.xy).g * tw.z;
+      vec2 nZ = textureGrad(uBoulderNorm,  texCoord.xy, dtx.xy, dty.xy).rg * 2.0 - 1.0;
+      pert   += vec3(nZ.x, nZ.y, 0.0) * tw.z;
+    }
     // High-frequency mineral grain keeps close-up SDF boulders razor-sharp!
-    float microGrain = texture(uBoulderMap, (tw.y > 0.5 ? texCoord2.xz : texCoord2.zy)).g;
+    vec2 microUv = (tw.y > 0.5) ? texCoord2.xz : texCoord2.zy;
+    vec2 microDx = (tw.y > 0.5) ? dtx2.xz : dtx2.zy;
+    vec2 microDy = (tw.y > 0.5) ? dty2.xz : dty2.zy;
+    float microGrain = textureGrad(uBoulderMap, microUv, microDx, microDy).g;
     alb = albLo * mix(0.76, 1.22, clamp(microGrain * 1.85, 0.0, 1.0));
-
-    float rX = texture(uBoulderRough, texCoord.zy).g;
-    float rY = texture(uBoulderRough, texCoord.xz).g;
-    float rZ = texture(uBoulderRough, texCoord.xy).g;
-    rough = clamp((rX * tw.x + rY * tw.y + rZ * tw.z) * 0.92 + 0.06, 0.42, 0.96);
-
-    vec2 nX = texture(uBoulderNorm, texCoord.zy).rg * 2.0 - 1.0;
-    vec2 nY = texture(uBoulderNorm, texCoord.xz).rg * 2.0 - 1.0;
-    vec2 nZ = texture(uBoulderNorm, texCoord.xy).rg * 2.0 - 1.0;
-    vec2 nMicro = (texture(uBoulderNorm, (tw.y > 0.5 ? texCoord2.xz : texCoord2.zy)).rg * 2.0 - 1.0) * 0.42;
-    vec3 pX = vec3(0.0, nX.y, nX.x);
-    vec3 pY = vec3(nY.x, 0.0, nY.y);
-    vec3 pZ = vec3(nZ.x, nZ.y, 0.0);
-    vec3 pert = (pX * tw.x + pY * tw.y + pZ * tw.z) * 1.28 + vec3(nMicro.x, 0.0, nMicro.y) * 0.65;
+    rough = clamp(rAccum * 0.92 + 0.06, 0.42, 0.96);
+    vec2 nMicro = (textureGrad(uBoulderNorm, microUv, microDx, microDy).rg * 2.0 - 1.0) * 0.42;
+    pert = pert * 1.28 + vec3(nMicro.x, 0.0, nMicro.y) * 0.65;
     pert -= geoNW * dot(pert, geoNW);
     N = normalize(geoNW + pert);
   }
@@ -374,7 +387,9 @@ void main() {
   float k = (rough + 1.0) * (rough + 1.0) * 0.125;
   float G = (ndv / (ndv * (1.0 - k) + k)) * (ndl / (ndl * (1.0 - k) + k));
   float f0 = mix(0.04, 0.06, wFilm);
-  float F = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
+  float f1 = max(1.0 - vdh, 0.0);
+  float f2 = f1 * f1;
+  float F = f0 + (1.0 - f0) * (f2 * f2 * f1);
   float spec = (D * G * F) / max(4.0 * ndv * ndl, 0.001);
 
   vec3 sunRad = uSunLin * uSunIntensity * sunUp * directVis;
@@ -388,7 +403,9 @@ void main() {
 
   vec3 R = reflect(-V, N);
   vec3 envRefl = mix(uSkyHorizLin, uSkyZenLin, clamp(R.y * 0.85, 0.0, 1.0)) * (1.0 - uNightFactor * 0.88);
-  float envFres = f0 + (1.0 - f0) * pow(max(1.0 - ndv, 0.0), 4.5);
+  float ef1 = max(1.0 - ndv, 0.0);
+  float ef2 = ef1 * ef1;
+  float envFres = f0 + (1.0 - f0) * (ef2 * ef2 * sqrt(ef1));
   vec3 specAmb = envRefl * envFres * (1.0 - rough * 0.85) * (0.35 + 0.65 * wFilm) * sdfAO * contactAO;
 
   vec3 col = direct + ambient + specAmb;

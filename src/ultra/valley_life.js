@@ -158,12 +158,13 @@ export function createValleyLife(scene, cloudUniforms, valleyShadowUniforms) {
     return {
         mesh,
         // Gentle rolling Himalayan valley breeze gusts (multiplies wind smoothly without drifting base speed)
-        applyGust(elapsedSec, windVec) {
+        applyGust(elapsedSec, windVec, baseAngle = null, baseSpeed = null) {
             if (!windVec) return;
-            const curLen = windVec.length();
-            if (lastWindLen < 0 || Math.abs(curLen - lastWindLen) > 0.008) {
+            if (Number.isFinite(baseAngle) && Number.isFinite(baseSpeed)) {
+                baseWind.set(Math.cos(baseAngle) * baseSpeed, Math.sin(baseAngle) * baseSpeed);
+            } else if (lastWindLen < 0) {
                 baseWind.copy(windVec);
-                lastWindLen = curLen;
+                lastWindLen = baseWind.length();
             }
             const gust = 1.0 + 0.24 * Math.sin(elapsedSec * 0.42) + 0.14 * Math.sin(elapsedSec * 1.07 + 1.3);
             const veer = 0.08 * Math.sin(elapsedSec * 0.27);
@@ -172,7 +173,6 @@ export function createValleyLife(scene, cloudUniforms, valleyShadowUniforms) {
                 (baseWind.x * cs - baseWind.y * sn) * gust,
                 (baseWind.x * sn + baseWind.y * cs) * gust
             );
-            lastWindLen = windVec.length();
         },
         dispose() {
             baseGeo.dispose();

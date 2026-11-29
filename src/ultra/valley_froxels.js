@@ -137,6 +137,8 @@ precision highp float;
 uniform sampler2D uInjectTex;
 uniform vec2 uFroxelNearFar;
 uniform float uStepMul; // exact (zFar / zNear)^(1/32)
+uniform float uAspect;
+uniform float uTanHalfFov;
 in vec2 vUv;
 out vec4 fragColor;
 
@@ -145,6 +147,10 @@ void main() {
   int py = int(floor(gl_FragCoord.y));
   int targetSlice = px / 32;
   int localX = px - targetSlice * 32;
+  float fx = (float(localX) + 0.5) / 32.0;
+  float rx = (fx * 2.0 - 1.0) * uAspect * uTanHalfFov;
+  float ry = (vUv.y * 2.0 - 1.0) * uTanHalfFov;
+  float invCosView = min(sqrt(1.0 + rx * rx + ry * ry), 8.3333333);
 
   vec3 accumLight = vec3(0.0);
   float T = 1.0;
@@ -153,7 +159,7 @@ void main() {
   for (int s = 0; s < 32; s++) {
     if (s > targetSlice) break;
     float z1 = z0 * uStepMul;
-    float ds = z1 - z0;
+    float ds = (z1 - z0) * invCosView;
     z0 = z1;
 
     vec4 cell = texelFetch(uInjectTex, ivec2(s * 32 + localX, py), 0);
@@ -237,6 +243,8 @@ export function createValleyFroxelSystem(renderer, cloudUniforms, valleyShadowUn
             uInjectTex: { value: injectRT.texture },
             uFroxelNearFar: { value: froxelNearFar },
             uStepMul: { value: Math.pow(froxelNearFar.y / froxelNearFar.x, 1.0 / 32.0) },
+            uAspect: injectUniforms.uAspect,
+            uTanHalfFov: injectUniforms.uTanHalfFov,
         },
     });
 

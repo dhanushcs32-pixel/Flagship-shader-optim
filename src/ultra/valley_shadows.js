@@ -70,6 +70,9 @@ void main() {
   vec2 marchDir = uSunDir.xz / horizLen;
   float sunSlope = uSunDir.y / horizLen;
 
+  // Soft solar-disc + alpine ridge diffraction penumbra (hoisted for exact full-occlusion early-out)
+  float penumbra = mix(0.028, 0.055, 1.0 - clamp(uSunDir.y * 2.5, 0.0, 1.0));
+  float fullBlockSlope = sunSlope + penumbra;
   float maxBlockSlope = -1.0;
   float dist = 12.0;
   const int STEPS = 44;
@@ -78,13 +81,14 @@ void main() {
     if (sUv.x < 0.0 || sUv.x > 1.0 || sUv.y < 0.0 || sUv.y > 1.0) break;
     float hs = texture2D(uDemTex, sUv).r;
     float slope = (hs - h0) / dist;
-    if (slope > maxBlockSlope) maxBlockSlope = slope;
+    if (slope > maxBlockSlope) {
+      maxBlockSlope = slope;
+      if (maxBlockSlope >= fullBlockSlope) break;
+    }
     dist *= 1.118; // 12m -> ~1,450m across full Kullu & Pir Panjal massifs
   }
 
-  // Soft solar-disc + alpine ridge diffraction penumbra
-  float penumbra = mix(0.028, 0.055, 1.0 - clamp(uSunDir.y * 2.5, 0.0, 1.0));
-  float sunVis = 1.0 - smoothstep(sunSlope - penumbra, sunSlope + penumbra, maxBlockSlope);
+  float sunVis = 1.0 - smoothstep(sunSlope - penumbra, fullBlockSlope, maxBlockSlope);
   gl_FragColor = vec4(sunVis, skyAo, 0.0, 1.0);
 }
 `;
