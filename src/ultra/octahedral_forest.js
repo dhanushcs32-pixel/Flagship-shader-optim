@@ -148,7 +148,7 @@ void sampleOctTile(vec2 idx, vec3 pLocal, vec3 viewDirL, float mipLod, out vec4 
   vec2 atlasUv = (idx + clamp(localUv, 0.006, 0.994)) * 0.125;
   vec4 nd0 = textureLod(uNormalDepthAtlas, atlasUv, mipLod);
   // Gentle depth-parallax refinement along view ray locks adjacent octahedral views cleanly
-  float depthOff = (nd0.a - 0.5) * 0.55;
+  float depthOff = (nd0.a - 0.5) * 0.78;
   vec3 pRef = pLocal - viewDirL * ((dot(pLocal, tDir) - depthOff) / denom);
   vec2 refUv = vec2(dot(pRef, tRight), dot(pRef, tUp)) * 0.5 + 0.5;
   if (refUv.x > 0.002 && refUv.x < 0.998 && refUv.y > 0.002 && refUv.y < 0.998) {
@@ -187,26 +187,25 @@ void main() {
     w2 = f.y - f.x;
   }
 
-  // w^8 dominant-view lock: eliminates triple-tile watercolor ghosting while keeping smooth angle seams!
-  w0 *= w0; w0 *= w0; w0 *= w0;
-  w1 *= w1; w1 *= w1; w1 *= w1;
-  w2 *= w2; w2 *= w2; w2 *= w2;
+  // Smooth cubic w^3 octahedral morphing: true 3D viewing-angle shift when orbiting/flying (kills sprite-following look!)
+  w0 = w0 * w0 * w0;
+  w1 = w1 * w1 * w1;
+  w2 = w2 * w2 * w2;
   float wNorm = 1.0 / max(w0 + w1 + w2, 1e-4);
   w0 *= wNorm; w1 *= wNorm; w2 *= wNorm;
 
-  // Sharper negative mip bias + clamp <= 1.05 keeps distant twigs & pine needles crisp
+  // Crisp negative mip bias keeps pine boughs & needles razor-sharp across the river
   vec2 qUv = vQuadPos * 0.5 + 0.5;
   vec2 ddx = dFdx(qUv) * 256.0;
   vec2 ddy = dFdy(qUv) * 256.0;
-  float mipLod = clamp(0.5 * log2(max(max(dot(ddx, ddx), dot(ddy, ddy)), 1.0)) - 1.25, 0.0, 0.90);
+  float mipLod = clamp(0.5 * log2(max(max(dot(ddx, ddx), dot(ddy, ddy)), 1.0)) - 1.45, 0.0, 0.72);
 
   vec3 pLocal = vBbRightL * vQuadPos.x + vBbUpL * vQuadPos.y;
   vec4 a0 = vec4(0.0), a1 = vec4(0.0), a2 = vec4(0.0);
   vec3 n0 = vec3(0.0, 1.0, 0.0), n1 = n0, n2 = n0;
-  // w^8 leaves 1 dominant view on ~85% of pixels -> skip near-zero tile fetches (~60% faster!)
-  if (w0 > 0.02) sampleOctTile(t0, pLocal, viewDirL, mipLod, a0, n0);
-  if (w1 > 0.02) sampleOctTile(t1, pLocal, viewDirL, mipLod, a1, n1);
-  if (w2 > 0.02) sampleOctTile(t2, pLocal, viewDirL, mipLod, a2, n2);
+  if (w0 > 0.01) sampleOctTile(t0, pLocal, viewDirL, mipLod, a0, n0);
+  if (w1 > 0.01) sampleOctTile(t1, pLocal, viewDirL, mipLod, a1, n1);
+  if (w2 > 0.01) sampleOctTile(t2, pLocal, viewDirL, mipLod, a2, n2);
 
   float alpha = a0.a * w0 + a1.a * w1 + a2.a * w2;
   if (uDebugMode > 0.5) {

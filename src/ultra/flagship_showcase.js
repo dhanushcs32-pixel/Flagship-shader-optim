@@ -50,6 +50,7 @@ export function createFlagshipShowcase({ camera, skyController, onSyncTourButton
     let tourTime = 0;
     let savedSkyTime = 0.10;
     let savedAutoCycle = false;
+    let savedCycleSpeed = 0.014;
 
     const tmpPos = new THREE.Vector3();
     const tmpLook = new THREE.Vector3();
@@ -129,18 +130,26 @@ export function createFlagshipShowcase({ camera, skyController, onSyncTourButton
             if (skyController) {
                 savedSkyTime = skyController.timeOfDay;
                 savedAutoCycle = skyController.autoCycle;
-                skyController.autoCycle = false;
+                savedCycleSpeed = skyController.cycleSpeed ?? 0.014;
+                // Start right in warm Golden Hour (0.34) & run LIVE Sunset -> Twilight -> Dawn cycle continuously!
+                skyController.timeOfDay = 0.34;
+                skyController.cycleSpeed = 0.0125;
+                skyController.autoCycle = true;
+                skyController.apply();
+                skyController._syncUI?.();
             }
             applyHudVisibility(true);
             if (barTop) barTop.style.height = '42px';
             if (barBot) barBot.style.height = '42px';
             if (captionEl) { captionEl.style.opacity = '1'; captionEl.style.transform = 'translateY(0)'; }
-            flashHint('Showcase Tour Active · Press T, Esc, or WASD to exit · Press V for Live X-Ray');
+            flashHint('Live Sunset Showcase Active · Press V for X-Ray Inspector · T, Esc, or WASD to exit');
         } else {
             if (skyController) {
                 skyController.timeOfDay = savedSkyTime;
                 skyController.autoCycle = savedAutoCycle;
+                skyController.cycleSpeed = savedCycleSpeed;
                 skyController.apply();
+                skyController._syncUI?.();
             }
             applyHudVisibility(cinemaMode);
             if (barTop) barTop.style.height = '0';
@@ -191,15 +200,7 @@ export function createFlagshipShowcase({ camera, skyController, onSyncTourButton
             camera.position.copy(tmpPos);
             camera.lookAt(tmpLook);
             updateCaption(u);
-
-            // Live sky choreography: crisp midday (0.10) -> seamless sweep into Golden V-Notch Sunset (0.56) -> return
-            if (skyController) {
-                const sunsetIn = smooth01(0.42, 0.64, u);
-                const sunsetOut = smooth01(0.88, 0.99, u);
-                const targetTime = 0.10 + (0.56 - 0.10) * sunsetIn * (1.0 - sunsetOut);
-                skyController.timeOfDay = targetTime;
-                skyController.apply();
-            }
+            // Live skyController.autoCycle runs continuously during the entire tour (no manual override -> G/K still work live!)
             return true;
         },
     };

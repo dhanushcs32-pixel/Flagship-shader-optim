@@ -3,22 +3,23 @@ import { cloudFieldUniforms, updateCloudFieldUniforms, syncCloudPrecompute } fro
 import { SkySpectrumController } from './src/engine/sky_spectrum.js';
 import { createValleyShadowSystem } from './src/ultra/valley_shadows.js';
 import { createValleyIBL } from './src/ultra/valley_ibl.js';
-import { createHDRComposer } from './src/ultra/hdr_composer.js?v=opt5';
+import { createHDRComposer } from './src/ultra/hdr_composer.js?v=fs3';
 import { createOpticalBeasRiver } from './src/ultra/beas_river_optical.js?v=opt8';
 import { createValleyFroxelSystem } from './src/ultra/valley_froxels.js';
 import { createUltraCloudBase3DTexture } from './src/ultra/clouds_ultra.js';
 import { createGTAOSSGISystem } from './src/ultra/gtao_ssgi.js?v=opt2';
 import { createValleyLife } from './src/ultra/valley_life.js';
 import { loadHimalayanPBRPack, applyHimalayanPBRPack } from './src/ultra/pbr_textures.js?v=opt1';
-import { upgradeFarForestWithGLBs } from './src/ultra/glb_forest.js?v=flag1';
+import { upgradeFarForestWithGLBs } from './src/ultra/glb_forest.js?v=flag2';
 import { upgradeMountainsWithGLBs, reseatForestMeshesOnDEM, isOnMountainZone } from './src/ultra/glb_mountains.js?v=flag1';
-import { createOctahedralForestSystem } from './src/ultra/octahedral_forest.js?v=opt5';
+import { createOctahedralForestSystem } from './src/ultra/octahedral_forest.js?v=flag2';
 import { createKulluIRLForestSystem } from './src/ultra/kullu_irl_forest.js?v=irl6';
 import { buildForegroundReality } from './src/ultra/foreground_reality.js?v=flag1';
 import { createStochasticGaussianSplatSystem } from './src/ultra/gaussian_splats.js?v=sdf1';
 import { createSDFBoulderSystem } from './src/ultra/sdf_boulders.js?v=opt8';
 import { createMicroPropsAndDecals } from './src/ultra/micro_props_decals.js?v=flag1';
-import { createFlagshipShowcase } from './src/ultra/flagship_showcase.js?v=flag1';
+import { createFlagshipShowcase } from './src/ultra/flagship_showcase.js?v=flag2';
+import { initFlagsmithExperiments } from './src/ultra/flagsmith_experiments.js?v=fs3';
 
 const VERT_SRC = `
 out vec3 vRayDir;
@@ -2394,6 +2395,9 @@ export async function initRoamerSky({
             if (inspectorHideTimer) clearTimeout(inspectorHideTimer);
             if (inspectorMode === 0) {
                 inspectorHideTimer = setTimeout(() => { inspectorBadge.style.opacity = '0'; }, 2400);
+            } else {
+                flagsmithSys?.trackMetric('inspector_or_tour_used', undefined, true);
+                flagsmithSys?.trackMetric('showcase_engaged', undefined, true);
             }
         };
 
@@ -2405,12 +2409,47 @@ export async function initRoamerSky({
         });
     }
 
+    let flagsmithSys = null;
+    let flagEnableGI = true;
+    let flagEnableHalfSky = true;
+    let flagEnableSdf = true;
+    let smoothedFps = 45;
+
     const showcase = createFlagshipShowcase({
         camera,
         skyController,
-        onSyncTourButton: (on) => document.getElementById('btn-tour')?.classList.toggle('active', on),
-        onSyncCinemaButton: (on) => document.getElementById('btn-cinema')?.classList.toggle('active', on),
+        onSyncTourButton: (on) => {
+            document.getElementById('btn-tour')?.classList.toggle('active', on);
+            if (on) {
+                flagsmithSys?.trackMetric('inspector_or_tour_used', undefined, true);
+                flagsmithSys?.trackMetric('showcase_engaged', undefined, true);
+            }
+        },
+        onSyncCinemaButton: (on) => {
+            document.getElementById('btn-cinema')?.classList.toggle('active', on);
+            flagsmithSys?.setHudVisible(!on);
+        },
     });
+
+    if (ultraHDR) {
+        initFlagsmithExperiments({
+            getCurrentFps: () => smoothedFps,
+            onFlagsChanged: (st) => {
+                flagEnableSdf = st.enableSdfBoulders;
+                flagEnableGI = st.enableRadianceCascades;
+                flagEnableHalfSky = st.enableHalfResClouds;
+                if (sdfBoulderSystem?.mesh) sdfBoulderSystem.mesh.visible = flagEnableSdf;
+                if (!showcase.isTourActive()) {
+                    skyController.timeOfDay = st.variant === 'golden_sdf_ultra' ? 0.48 : 0.10;
+                    skyController.apply();
+                    skyController._syncUI?.();
+                }
+            },
+        }).then((sys) => {
+            flagsmithSys = sys;
+            if (sdfBoulderSystem?.mesh) sdfBoulderSystem.mesh.visible = flagEnableSdf;
+        });
+    }
 
     return {
         domeMesh,
@@ -2432,6 +2471,10 @@ export async function initRoamerSky({
             return skyController.autoCycle;
         },
         update(elapsedSec, deltaSec) {
+            if (deltaSec > 0.001 && deltaSec < 0.25) {
+                smoothedFps = smoothedFps * 0.94 + (1.0 / deltaSec) * 0.06;
+            }
+            if (sdfBoulderSystem?.mesh) sdfBoulderSystem.mesh.visible = flagEnableSdf;
             showcase.update(deltaSec);
             domeMesh.position.copy(camera.position);
             cloudFieldUniforms.uCloudAltLow.value = Math.max(1200.0, camera.position.y + 340.0);
@@ -2521,9 +2564,10 @@ export async function initRoamerSky({
                 {
                     opticalRiver,
                     froxels: valleyFroxels,
-                    gtaoSSGI,
+                    gtaoSSGI: flagEnableGI ? gtaoSSGI : null,
                     domeMesh,
                     domeUniforms,
+                    useHalfResSky: flagEnableHalfSky,
                     sunDir: cloudFieldUniforms.uSunDir.value,
                     refreshShadows: doShadows,
                 }

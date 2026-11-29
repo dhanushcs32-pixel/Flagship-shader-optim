@@ -282,6 +282,69 @@ export async function upgradeFarForestWithGLBs(
     const irlBroadleafList = [];
     const irlBushList = [];
 
+    // Generate REAL 3D instanced .glb matrices for the bare East terrace, South exit & North trail (< 45m from path)
+    // Eliminates flat camera-following billboards near the player with ZERO extra draw calls!
+    const extraNear3D = { cedar: [], broadleaf: [], shrub: [] };
+    {
+        let nSeed = 518293;
+        const nRand = () => {
+            nSeed = (Math.imul(nSeed, 1664525) + 1013904223) >>> 0;
+            return nSeed / 4294967296;
+        };
+        const tmpPos = new THREE.Vector3();
+        const tmpQuat = new THREE.Quaternion();
+        const tmpScl = new THREE.Vector3();
+        const tmpEuler = new THREE.Euler();
+        const placed3D = [];
+
+        const tryAddNear3D = (kind, wx, wz, sMin, sMax, minGap) => {
+            // Keep cottages/veranda (x in [3..21], z in [-16..23]) & walkable trail clear
+            if (wx > 2.5 && wx < 21.5 && wz > -16.0 && wz < 23.0) return false;
+            if (wx < 4.8 && wz > -22.0 && wz < 48.0) return false;
+            for (let k = 0; k < placed3D.length; k += 2) {
+                if (Math.hypot(wx - placed3D[k], wz - placed3D[k + 1]) < minGap) return false;
+            }
+            const gy = typeof sampleValleyY === 'function'
+                ? sampleValleyY(wx, wz)
+                : (2.4 + Math.max(0, (wx - 6.0) * 0.095));
+            if (!Number.isFinite(gy) || gy < 0.8) return false;
+
+            placed3D.push(wx, wz);
+            const sc = sMin + nRand() * (sMax - sMin);
+            tmpPos.set(wx, gy - (kind === 'shrub' ? 0.25 : 0.65), wz);
+            tmpEuler.set((nRand() - 0.5) * 0.08, nRand() * Math.PI * 2, (nRand() - 0.5) * 0.08);
+            tmpQuat.setFromEuler(tmpEuler);
+            tmpScl.set(sc * (0.88 + nRand() * 0.24), sc * (0.90 + nRand() * 0.28), sc * (0.88 + nRand() * 0.24));
+            extraNear3D[kind].push(new THREE.Matrix4().compose(tmpPos, tmpQuat, tmpScl));
+            return true;
+        };
+
+        // 1) Behind low stone wall & North V-sunset east terrace (z = 24..82m, x = 6.8..36m)
+        for (let i = 0; i < 120; i++) {
+            const wz = 24.0 + nRand() * 58.0;
+            const wx = 6.8 + Math.pow(nRand(), 1.12) * 29.0;
+            const roll = nRand();
+            if (roll < 0.62) tryAddNear3D('cedar', wx, wz, 0.92, 1.48, 4.6);
+            else if (roll < 0.84) tryAddNear3D('broadleaf', wx, wz, 0.85, 1.32, 4.4);
+            else tryAddNear3D('shrub', wx, wz, 0.62, 1.05, 3.0);
+        }
+        // 2) South exit terrace behind retaining wall (z = -46..-16m, x = 5.8..32m)
+        for (let i = 0; i < 65; i++) {
+            const wz = -46.0 + nRand() * 30.0;
+            const wx = 5.8 + Math.pow(nRand(), 1.15) * 26.0;
+            const roll = nRand();
+            if (roll < 0.64) tryAddNear3D('cedar', wx, wz, 0.92, 1.44, 4.6);
+            else if (roll < 0.86) tryAddNear3D('broadleaf', wx, wz, 0.84, 1.28, 4.4);
+            else tryAddNear3D('shrub', wx, wz, 0.62, 1.02, 3.0);
+        }
+        // 3) North trail framing pines (z = 52..82m, x = 2.0..12m)
+        for (let i = 0; i < 24; i++) {
+            const wz = 52.0 + nRand() * 30.0;
+            const wx = 2.0 + nRand() * 10.0;
+            tryAddNear3D('cedar', wx, wz, 0.95, 1.45, 4.8);
+        }
+    }
+
     await Promise.all(
         jobs.map(async (job) => {
             if (!job.source || job.source.count <= 0) return;
@@ -292,6 +355,9 @@ export async function upgradeFarForestWithGLBs(
                 job.refHeight,
                 job.kind
             );
+            if (extraNear3D[job.kind]?.length) {
+                nearMatrices.push(...extraNear3D[job.kind]);
+            }
 
             // Opposite bank: ~75% img3 dark Deodar Pines + ~25% dark evergreen broadleafs & shoreline bushes!
             if ((octa || irl) && farEntries.length > 0) {
@@ -386,7 +452,7 @@ export async function upgradeFarForestWithGLBs(
         })
     );
 
-    // Populate the bare East terrace behind the low stone wall, South exit & North V-sunset trail (zero extra draw calls!)
+    // Distant background East woodland ONLY (beyond 35m east or 78m north/south -> never close enough to look flat!)
     if (octa || irl) {
         const matureH = octa?.speciesData?.deodar_mature?.meta?.height || 14.0;
         const spireH = octa?.speciesData?.deodar_spire?.meta?.height || 15.5;
@@ -399,6 +465,8 @@ export async function upgradeFarForestWithGLBs(
             // Never block cottages/veranda (x in [3, 20], z in [-15, 23]) or main walking corridor
             if (wx > 2.5 && wx < 21.5 && wz > -16.0 && wz < 23.0) return;
             if (wx < 4.5 && wz > -22.0 && wz < 48.0) return;
+            // Keep 2D impostors strictly outside the 3D near zone (x < 35 & z in [-46..80] uses real 3D .glb!)
+            if (wx < 35.0 && wz > -46.0 && wz < 80.0) return;
             const exactY = typeof sampleValleyY === 'function' ? sampleValleyY(wx, wz) : yEst;
             if (!Number.isFinite(exactY)) return;
             const lum = 0.56 + eRand() * 0.24;
@@ -433,25 +501,25 @@ export async function upgradeFarForestWithGLBs(
             }
         };
 
-        // 1) Behind low stone wall & North V-sunset east terrace (z = 24..165m, x = 6.8..42m)
-        for (let i = 0; i < 165; i++) {
-            const wz = 24.0 + eRand() * 142.0;
-            const wx = 6.8 + Math.pow(eRand(), 1.15) * 36.0;
+        // 1) Distant North-East woods (z = 80..175m, x = 4..48m)
+        for (let i = 0; i < 110; i++) {
+            const wz = 80.0 + eRand() * 95.0;
+            const wx = 4.0 + Math.pow(eRand(), 1.10) * 44.0;
             const yEst = 2.4 + Math.max(0, (wx - 7.0) * 0.095);
-            pushEastWoodland(wx, wz, yEst, 0.62);
+            pushEastWoodland(wx, wz, yEst, 0.68);
         }
-        // 2) South retaining-wall terrace & south exit (z = -56..-16m, x = 5.8..38m)
-        for (let i = 0; i < 75; i++) {
-            const wz = -56.0 + eRand() * 40.0;
-            const wx = 5.8 + Math.pow(eRand(), 1.18) * 32.0;
+        // 2) Distant East backdrop behind the 3D terrace (z = -56..85m, x = 35..64m)
+        for (let i = 0; i < 85; i++) {
+            const wz = -56.0 + eRand() * 140.0;
+            const wx = 35.0 + eRand() * 29.0;
             const yEst = 2.5 + Math.max(0, (wx - 6.0) * 0.10);
-            pushEastWoodland(wx, wz, yEst, 0.64);
+            pushEastWoodland(wx, wz, yEst, 0.72);
         }
-        // 3) North trail framing trees (z = 54..155m, x = 1.5..12m -> trail curves naturally into forest!)
-        for (let i = 0; i < 42; i++) {
-            const wz = 54.0 + eRand() * 102.0;
-            const wx = 1.5 + eRand() * 10.5;
-            pushEastWoodland(wx, wz, 1.35 + Math.max(0, (wx - 4.0) * 0.15), 0.72);
+        // 3) Distant South-East ridge woods (z = -95..-46m, x = 6..42m)
+        for (let i = 0; i < 45; i++) {
+            const wz = -95.0 + eRand() * 49.0;
+            const wx = 6.0 + eRand() * 36.0;
+            pushEastWoodland(wx, wz, 2.5, 0.74);
         }
     }
 

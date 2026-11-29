@@ -946,7 +946,7 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       }
     },
     render(scene, camera, dt = 0.016, sunsetFactor = 0.0, nightFactor = 0.0, hooks = {}) {
-      const { opticalRiver = null, froxels = null, gtaoSSGI = null, domeMesh = null, domeUniforms = null, sunDir = null, refreshShadows = false } = hooks;
+      const { opticalRiver = null, froxels = null, gtaoSSGI = null, domeMesh = null, domeUniforms = null, useHalfResSky = true, sunDir = null, refreshShadows = false } = hooks;
       const prevTM = renderer.toneMapping;
       const prevAutoClear = renderer.autoClear;
       renderer.toneMapping = THREE.NoToneMapping;
@@ -981,8 +981,10 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
       }
 
       // 2. Main Opaque + Foliage Pass (Layer 0 -> opaqueRT + DepthTexture; sky deferred to 0.5x pass!)
-      const useHalfSky = Boolean(domeMesh && domeUniforms?.uSkyDepthCull);
-      if (useHalfSky) domeMesh.visible = false;
+      const useHalfSky = Boolean(useHalfResSky && domeMesh && domeUniforms?.uSkyDepthCull);
+      if (domeUniforms?.uSkyDepthCull) domeUniforms.uSkyDepthCull.value = 0.0;
+      if (domeUniforms?.uSkySceneDepth) domeUniforms.uSkySceneDepth.value = downRTs[4].texture; // Unbind opaqueRT depth to prevent feedback loop!
+      if (domeMesh) domeMesh.visible = !useHalfSky;
       camera.layers.set(0);
       renderer.autoClear = true;
       renderer.setRenderTarget(opaqueRT);
@@ -1003,6 +1005,7 @@ export function createHDRComposer(renderer, width, height, pixelRatio = 1) {
         renderer.clear();
         renderer.render(scene, camera);
         domeUniforms.uSkyDepthCull.value = 0.0;
+        domeUniforms.uSkySceneDepth.value = downRTs[4].texture; // Re-unbind after half-res render!
         froxelCompMat.uniforms.uUseSkyHalf.value = 1.0;
       } else {
         froxelCompMat.uniforms.uUseSkyHalf.value = 0.0;
